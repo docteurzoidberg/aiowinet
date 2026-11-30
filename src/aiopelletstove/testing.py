@@ -1,0 +1,275 @@
+"""Fake WiNET stove modules served over real HTTP, for tests.
+
+Unlike HTTP mocks, a fake module runs the real aiohttp client stack, so tests
+also cover HTTP framing, connection handling and concurrency, with any aiohttp
+version. It reproduces quirks seen on real modules: stray data after the JSON
+body, an answer for another category than the one asked for, stale values,
+slow answers, HTTP errors and rejected requests.
+
+Usage::
+
+    async with FakeParamsStove() as fake:
+        async with PelletStove(fake.host) as stove:
+            fake.power_state = 4
+            state = await stove.async_get_state()
+        assert fake.peak == 1  # never two requests at a time
+
+Commands change registers only through ``set-register``; the power toggle is
+acknowledged but changes nothing by itself, as on a real module where the new
+status appears a minute or more later: tests set ``power_state`` themselves.
+"""
+
+import asyncio
+import copy
+import json
+from typing import Any, Self
+from urllib.parse import parse_qsl
+
+from aiohttp import web
+
+# Synthetic /ajax/get-status answer; the address and network name are fake.
+MODULE_STATUS: dict[str, Any] = {
+    "status": 5,
+    "fwUpdate": False,
+    "apConnected": 0,
+    "currentIp": "192.0.2.10",
+    "network": "example-network",
+    "signal": 4,
+    "rssi": -52,
+    "fwVer": "0.42",
+    "boot": 2,
+}
+
+# Synthetic register values in the shape of a module model 1, firmware 0.42.
+PARAMS_FRAMES: dict[int, list[list[int]]] = {
+    2: [[0, 39], [1, 0], [2, 0], [3, 0], [50, 41], [51, 2], [242, 0]],
+    11: [[52, 1], [53, 0], [54, 8], [55, 10], [56, 1], [57, 1], [58, 1], [242, 0]],
+}
+
+# Synthetic RAM/EEPROM rows: [memory (0 ram, 1 eep), address, value, category].
+RAM_EEP_FRAMES: dict[int, dict[str, list[list[int]]]] = {
+    2: {
+        "ram": [
+            [0, 1, 43, 0],
+            [0, 2, 88, 0],
+            [0, 33, 4, 0],
+            [0, 52, 3, 0],
+            [0, 55, 61, 0],
+        ],
+        "eep": [[1, 125, 23, 0], [1, 127, 3, 0]],
+    },
+    5: {
+        "ram": [],
+        "eep": [
+            [1, 224, 2, 0],
+            [1, 234, 52, 0],
+            [1, 235, 18, 0],
+            [1, 236, 10, 0],
+            [1, 237, 1, 0],
+            [1, 238, 254, 0],
+            [1, 239, 2, 0],
+        ],
+    },
+    11: {
+        "ram": [],
+        "eep": [[1, 77, 1, 0], [1, 78, 0, 0], [1, 80, 1, 0], [1, 126, 98, 0]],
+    },
+}
+
+
+class FakeStove:
+    """Common part of the fake modules: HTTP server, faults and bookkeeping.
+
+    Attributes a test may set:
+
+    - ``toggle_body``: answer to the power toggle (``key=022``).
+    - ``status``: HTTP status of every answer (200 by default).
+    - ``body``: fixed body for every answer, instead of the computed one.
+    - ``delay``: seconds before each answer.
+    - ``trailing_data``: text appended after every JSON body, as some modules
+      append the start of another HTTP response.
+    - ``wrong_category``: answer every register read for another category.
+    - ``module_status``: answer to ``/ajax/get-status``.
+
+    Attributes a test may read: ``requests`` (decoded form fields), ``bodies``
+    (raw request bodies), ``in_flight`` and ``peak`` (concurrent requests).
+    """
+
+    def __init__(self, frames: Any) -> None:
+        self.frames = copy.deepcopy(frames)
+        self.requests: list[dict[str, str]] = []
+        self.bodies: list[str] = []
+        self.toggle_body = '{"result": true}'
+        self.status = 200
+        self.body: str | None = None
+        self.delay = 0.0
+        self.trailing_data = ""
+        self.wrong_category = False
+        self.module_status: dict[str, Any] = dict(MODULE_STATUS)
+        self.in_flight = 0
+        self.peak = 0
+        self.port = 0
+        self._frozen: Any = None
+        self._runner: web.AppRunner | None = None
+
+    @property
+    def host(self) -> str:
+        """``host:port`` to give to ``PelletStove``."""
+        return f"127.0.0.1:{self.port}"
+
+    def freeze(self) -> None:
+        """Keep answering the current values, as a module serving stale data."""
+        self._frozen = copy.deepcopy(self.frames)
+
+    def unfreeze(self) -> None:
+        self._frozen = None
+
+    @property
+    def power_state(self) -> int:
+        raise NotImplementedError
+
+    @power_state.setter
+    def power_state(self, value: int) -> None:
+        raise NotImplementedError
+
+    def set_register(self, reg_id: int, value: int, memory: str = "eep") -> None:
+        raise NotImplementedError
+
+    def _registers_answer(self, frames: Any, category: int) -> dict[str, Any]:
+        raise NotImplementedError
+
+    def _write(self, data: dict[str, str]) -> None:
+        raise NotImplementedError
+
+    async def _handle(self, request: web.Request) -> web.Response:
+        body = await request.text()
+        self.bodies.append(body)
+        data = dict(parse_qsl(body))
+        self.requests.append(data)
+        self.in_flight += 1
+        self.peak = max(self.peak, self.in_flight)
+        try:
+            await asyncio.sleep(self.delay)
+            if self.status != 200:
+                return web.Response(status=self.status)
+            if self.body is not None:
+                text = self.body
+            elif request.path == "/ajax/get-status":
+                text = json.dumps(self.module_status)
+            else:
+                text = self._answer(data)
+            return web.Response(
+                text=text + self.trailing_data, content_type="application/json"
+            )
+        finally:
+            self.in_flight -= 1
+
+    def _answer(self, data: dict[str, str]) -> str:
+        key = data.get("key")
+        if key == "022":
+            return self.toggle_body
+        if key == "002":
+            self._write(data)
+            return json.dumps({"result": True})
+        if key != "020" or "category" not in data:
+            return json.dumps({"result": False})
+        category = int(data["category"])
+        frames = self._frozen if self._frozen is not None else self.frames
+        if self.wrong_category:
+            category = next((cat for cat in frames if cat != category), category)
+        return json.dumps(self._registers_answer(frames, category))
+
+    async def start(self) -> None:
+        app = web.Application()
+        for path in ("get-registers", "set-register", "get-status"):
+            app.router.add_post(f"/ajax/{path}", self._handle)
+        self._runner = web.AppRunner(app)
+        await self._runner.setup()
+        site = web.TCPSite(self._runner, "127.0.0.1", 0)
+        await site.start()
+        server: Any = site._server
+        self.port = server.sockets[0].getsockname()[1]
+
+    async def stop(self) -> None:
+        if self._runner is not None:
+            await self._runner.cleanup()
+            self._runner = None
+
+    async def __aenter__(self) -> Self:
+        await self.start()
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        await self.stop()
+
+
+class FakeRamEepStove(FakeStove):
+    """A module answering in the RAM/EEPROM dialect."""
+
+    def __init__(self, frames: dict[int, dict[str, list[list[int]]]] | None = None):
+        super().__init__(RAM_EEP_FRAMES if frames is None else frames)
+
+    def _rows(self, memory: str, reg_id: int) -> list[list[int]]:
+        return [
+            row
+            for frame in self.frames.values()
+            for row in frame.get(memory, [])
+            if row[1] == reg_id
+        ]
+
+    @property
+    def power_state(self) -> int:
+        return self._rows("ram", 33)[0][2]
+
+    @power_state.setter
+    def power_state(self, value: int) -> None:
+        self.set_register(33, value, memory="ram")
+
+    def set_register(self, reg_id: int, value: int, memory: str = "eep") -> None:
+        for row in self._rows(memory, reg_id):
+            row[2] = value
+
+    def _registers_answer(self, frames: Any, category: int) -> dict[str, Any]:
+        return dict(frames.get(category, {"ram": [], "eep": []}))
+
+    def _write(self, data: dict[str, str]) -> None:
+        memory = "ram" if data["memory"] == "0" else "eep"
+        self.set_register(int(data["regId"]), int(data["value"]), memory=memory)
+
+
+class FakeParamsStove(FakeStove):
+    """A module answering in the "params" dialect (module model 1)."""
+
+    def __init__(self, frames: dict[int, list[list[int]]] | None = None):
+        super().__init__(PARAMS_FRAMES if frames is None else frames)
+
+    def _rows(self, reg_id: int) -> list[list[int]]:
+        return [
+            row for rows in self.frames.values() for row in rows if row[0] == reg_id
+        ]
+
+    @property
+    def power_state(self) -> int:
+        return self._rows(2)[0][1]
+
+    @power_state.setter
+    def power_state(self, value: int) -> None:
+        self.set_register(2, value)
+
+    def set_register(self, reg_id: int, value: int, memory: str = "param") -> None:
+        for row in self._rows(reg_id):
+            row[1] = value
+
+    def _registers_answer(self, frames: Any, category: int) -> dict[str, Any]:
+        return {
+            "params": frames.get(category, []),
+            "cat": category,
+            "signal": 4,
+            "bk": 0,
+            "authLevel": 0,
+            "model": 1,
+            "name": "NO NAME",
+        }
+
+    def _write(self, data: dict[str, str]) -> None:
+        self.set_register(int(data["regId"]), int(data["value"]))

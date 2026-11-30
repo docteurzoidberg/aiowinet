@@ -23,7 +23,7 @@ python -m build
 Tests use synthetic protocol traffic; no physical device is needed. Most tests
 mock HTTP with aioresponses, which does not support aiohttp 3.14 yet
 (pnuckowski/aioresponses#289), so the development extra keeps aiohttp below
-3.14. The other tests run against a real local HTTP server (`tests/stove_server.py`);
+3.14. The other tests run against a real local HTTP server (`aiopelletstove.testing`);
 CI also runs them with the latest aiohttp:
 
 ```sh

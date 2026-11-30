@@ -77,6 +77,29 @@ temperature, and fan speed. A fan channel with an unsupported code is `None`;
 the client refuses a write that would overwrite an unknown setting on the
 other channel.
 
+## Testing your code
+
+`aiopelletstove.testing` serves fake modules over real HTTP on a local port,
+so integration tests run the real client stack without a stove:
+
+```python
+from aiopelletstove import PelletStove
+from aiopelletstove.testing import FakeParamsStove
+
+
+async def test_reads_the_stove() -> None:
+    async with FakeParamsStove() as fake, PelletStove(fake.host) as stove:
+        fake.power_state = 4
+        state = await stove.async_get_state()
+        assert state.power_state.is_on
+```
+
+`FakeParamsStove` and `FakeRamEepStove` record the requests they receive and
+can reproduce quirks of real modules: stray data after the JSON body
+(`trailing_data`), an answer for another category (`wrong_category`), stale
+values (`freeze()`), slow answers (`delay`), HTTP errors (`status`) and
+rejected commands (`toggle_body`).
+
 ## Errors
 
 | Error | Meaning |

@@ -73,7 +73,7 @@ async def test_requests_match_the_module_web_application(params_server):
 )
 async def test_alarms(params_server, status, bits, alarms):
     params_server.power_state = status
-    params_server._set_register("param", 3, bits)
+    params_server.set_register(3, bits)
     async with PelletStove(params_server.host) as stove:
         state = await stove.async_get_state()
     assert state.alarms == alarms

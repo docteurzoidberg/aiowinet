@@ -18,6 +18,11 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
   Fontica 8 with module firmware 0.42; request bodies are identical to the module's
   own web application. The status category is read last. An answer for
   another category than the one asked for is rejected.
+- `aiopelletstove.testing`: fake RAM/EEPROM and `params` modules served over
+  real HTTP, for tests of the library and of the applications that use it.
+  They record requests and reproduce quirks of real modules: stray data after
+  the JSON body, an answer for another category, stale values, slow answers,
+  HTTP errors and rejected commands.
 - `async_get_module_info()` and `ModuleInfo`: firmware version, firmware update
   availability, Wi-Fi level and RSSI of the module, from `/ajax/get-status`.
   The IP addresses and network name of that answer are not kept.
