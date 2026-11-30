@@ -130,7 +130,7 @@ class RamEepDialect:
             power_state=power_state,
             current_power=0 if off else int(values["current_power"]),
             fan_speed=0 if off else int(values["fan_speed"]),
-            target_temperature=int(values["target_temperature"]),
+            target_temperature=float(values["target_temperature"]),
             power_level=int(values["power_level"]),
             standby_mode=bool(values["standby_mode"]),
             buzzer=bool(values["buzzer"]),

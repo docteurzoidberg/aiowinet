@@ -16,12 +16,14 @@ from .const import (
     API_KEY_SET_REGISTER,
     API_KEY_TOGGLE_POWER,
 )
-from .dialects import RAM_EEP, Dialect, RegisterKey
+from .dialects import DIALECTS, PLANNED_DIALECTS, Dialect, RegisterKey
 from .exceptions import (
     PelletStoveConnectionError,
     PelletStovePowerOutcomeUnknownError,
     PelletStoveRejectedError,
     PelletStoveResponseError,
+    PelletStoveUnsupportedDialectError,
+    PelletStoveUnsupportedError,
     PelletStoveValueError,
 )
 from .models import (
@@ -37,6 +39,20 @@ _LOGGER = logging.getLogger(__name__)
 _READ_GAP = 0.1
 _WRITE_GAP = 0.15
 _JSON_DECODER = json.JSONDecoder()
+# Category read first to recognise the dialect: every dialect serves it.
+_DETECTION_CATEGORY = 2
+# Statuses that confirm a pending power command (a shutdown always ends with
+# final cleaning, then off). An alarm ends the attempt either way.
+_CONFIRMS_ON = frozenset(
+    {
+        PowerState.AWAITING_FLAME_1,
+        PowerState.AWAITING_FLAME_2,
+        PowerState.LIGHTING,
+        PowerState.RUNNING,
+    }
+)
+_CONFIRMS_OFF = frozenset({PowerState.FINAL_CLEANING, PowerState.OFF})
+DEFAULT_POWER_GUARD = 900.0
 
 
 def _parse_json(text: str) -> object:
@@ -63,6 +79,8 @@ class PelletStove:
         *,
         session: aiohttp.ClientSession | None = None,
         timeout: float = 5.0,
+        dialect: str | None = None,
+        power_guard: float = DEFAULT_POWER_GUARD,
     ) -> None:
         try:
             url = URL(f"http://{host}")
@@ -82,7 +100,15 @@ class PelletStove:
         self._session = session
         self._owns_session = session is None
         self._timeout = aiohttp.ClientTimeout(total=timeout)
-        self._dialect: Dialect = RAM_EEP
+        self._dialect: Dialect | None = None
+        if dialect is not None:
+            if dialect not in DIALECTS:
+                raise PelletStoveValueError(f"Unsupported dialect: {dialect}")
+            self._dialect = DIALECTS[dialect]
+        if not power_guard > 0:
+            raise PelletStoveValueError("power_guard must be positive")
+        self._power_guard = power_guard
+        self._pending_power: tuple[bool, float] | None = None
         self._request_lock = asyncio.Lock()
         self._next_request_at = float("-inf")
 
@@ -149,7 +175,57 @@ class PelletStove:
                 "category": str(category),
             },
         )
-        return self._dialect.parse_registers(payload)
+        dialect = self._dialect or self._detect(payload)
+        raw = dialect.parse_registers(payload)
+        self._dialect = dialect
+        state_key = (dialect.power_state.memory, dialect.power_state.reg_id)
+        if state_key in raw:
+            self._observe_power_state(PowerState(raw[state_key]))
+        return raw
+
+    @staticmethod
+    def _detect(payload: dict[str, object]) -> Dialect:
+        for dialect in DIALECTS.values():
+            if dialect.matches(payload):
+                _LOGGER.debug("Stove answers in the %s dialect", dialect.name)
+                return dialect
+        for key, name in PLANNED_DIALECTS.items():
+            if isinstance(payload.get(key), list):
+                raise PelletStoveUnsupportedDialectError(
+                    f"The stove answers in the {name} dialect, not supported yet"
+                )
+        raise PelletStoveUnsupportedDialectError("Unknown stove answer format")
+
+    async def _dialect_unlocked(
+        self,
+    ) -> tuple[Dialect, dict[int, dict[RegisterKey, int]]]:
+        """Return the dialect, and the category read to recognise it, if any."""
+        if self._dialect is not None:
+            return self._dialect, {}
+        raw = await self._fetch_category_unlocked(_DETECTION_CATEGORY)
+        assert self._dialect is not None
+        return self._dialect, {_DETECTION_CATEGORY: raw}
+
+    @property
+    def dialect(self) -> str | None:
+        """Name of the dialect the stove speaks, or None before the first read."""
+        return None if self._dialect is None else self._dialect.name
+
+    def _observe_power_state(self, state: PowerState) -> None:
+        if self._pending_power is None:
+            return
+        on, _ = self._pending_power
+        if state.is_alarm or state in (_CONFIRMS_ON if on else _CONFIRMS_OFF):
+            self._pending_power = None
+
+    @property
+    def pending_power(self) -> bool | None:
+        """Requested state of a power command the stove has not confirmed yet."""
+        return None if self._pending_power is None else self._pending_power[0]
+
+    def clear_pending_power(self) -> None:
+        """Forget an unconfirmed power command; check the stove first."""
+        self._pending_power = None
 
     @staticmethod
     def _decode_register(reg: r.Register, raw: dict[RegisterKey, int]) -> r.Value:
@@ -163,8 +239,18 @@ class PelletStove:
 
     async def async_read_many(self, regs: Sequence[r.Register]) -> dict[str, r.Value]:
         """Fetch each distinct category once, rejecting incomplete responses."""
-        raw: dict[tuple[r.Memory, int], int] = {}
+        return await self._read_many(regs, {})
+
+    async def _read_many(
+        self,
+        regs: Sequence[r.Register],
+        fetched: dict[int, dict[RegisterKey, int]],
+    ) -> dict[str, r.Value]:
+        raw: dict[RegisterKey, int] = {}
         for category in dict.fromkeys(reg.category for reg in regs):
+            if category in fetched:
+                raw.update(fetched[category])
+                continue
             async with self._request_lock:
                 raw.update(await self._fetch_category_unlocked(category))
         return {reg.name: self._decode_register(reg, raw) for reg in regs}
@@ -180,8 +266,9 @@ class PelletStove:
 
     async def _write_unlocked(self, reg: r.Register, value: r.Value) -> r.Value:
         raw = r.encode(reg, value)
+        dialect, _ = await self._dialect_unlocked()
         response = await self._post_unlocked(
-            "/ajax/set-register", self._dialect.write_request(reg, raw)
+            "/ajax/set-register", dialect.write_request(reg, raw)
         )
         if response.get("result") is not True:
             raise PelletStoveResponseError("Write was not acknowledged")
@@ -201,7 +288,10 @@ class PelletStove:
         return True
 
     async def async_toggle_power(self) -> bool:
-        """Send the raw toggle command; prefer async_set_power for controls."""
+        """Send the raw toggle command; prefer async_set_power for controls.
+
+        The raw toggle bypasses every guard of ``async_set_power``.
+        """
         async with self._request_lock:
             return await self._toggle_unlocked()
 
@@ -211,8 +301,13 @@ class PelletStove:
         No toggle is sent for unknown states or ``TOGGLE_BLOCKED_STATES``.
         ``TOGGLED`` means the stove acknowledged the toggle; it typically
         reports the new power state a minute or more later, and the register
-        keeps the old state until then. Callers must not repeat the command in
-        that window: a second toggle cancels the first.
+        keeps the old state until then. A second toggle in that window would
+        cancel the first, so the client returns ``PENDING`` without sending
+        anything until a read confirms the command: lighting or running for
+        "on", final cleaning or off for "off" (every shutdown ends with final
+        cleaning), or an alarm. Other statuses on the way keep it pending. The
+        guard is dropped after ``power_guard`` seconds without confirmation,
+        or by ``clear_pending_power``.
 
         Raises ``PelletStovePowerOutcomeUnknownError`` when the toggle was sent
         but its acknowledgement was lost or unreadable, and
@@ -220,16 +315,30 @@ class PelletStove:
         Other errors mean no toggle was sent.
         """
         async with self._request_lock:
-            state = PowerState(
-                int(await self._read_unlocked(self._dialect.power_state))
-            )
+            dialect, fetched = await self._dialect_unlocked()
+            reg = dialect.power_state
+            raw = fetched.get(reg.category)
+            if raw is None:
+                raw = await self._fetch_category_unlocked(reg.category)
+            state = PowerState(int(self._decode_register(reg, raw)))
+            now = asyncio.get_running_loop().time()
+            if self._pending_power is not None:
+                if now - self._pending_power[1] < self._power_guard:
+                    return PowerCommandOutcome(PowerResult.PENDING, state)
+                _LOGGER.warning(
+                    "Power command still unconfirmed after %.0f s; guard released",
+                    self._power_guard,
+                )
+                self._pending_power = None
             if not state.is_known or state in TOGGLE_BLOCKED_STATES:
                 return PowerCommandOutcome(PowerResult.BLOCKED, state)
             if state.is_on == on:
                 return PowerCommandOutcome(PowerResult.UNCHANGED, state)
+            self._pending_power = (on, now)
             try:
                 await self._toggle_unlocked()
             except PelletStoveRejectedError:
+                self._pending_power = None
                 raise
             except (PelletStoveConnectionError, PelletStoveResponseError) as err:
                 raise PelletStovePowerOutcomeUnknownError(
@@ -249,7 +358,10 @@ class PelletStove:
         if which not in ("fan2", "fan3"):
             raise PelletStoveValueError("Unknown fan channel")
         async with self._request_lock:
-            fan2, fan3 = r.unpack_fans(int(await self._read_unlocked(r.FAN_REGULATION)))
+            self._require_ram_eep()
+            fan_regulation = await self._read_unlocked(r.FAN_REGULATION)
+            self._require_ram_eep()
+            fan2, fan3 = r.unpack_fans(int(fan_regulation))
             fan2 = selected if which == "fan2" else fan2
             fan3 = selected if which == "fan3" else fan3
             if fan2 is None or fan3 is None:
@@ -257,9 +369,17 @@ class PelletStove:
             packed = r.pack_fans(fan2, fan3)
             await self._write_unlocked(r.FAN_REGULATION, packed)
 
+    def _require_ram_eep(self) -> None:
+        if self._dialect is not None and self._dialect.name != "ram_eep":
+            raise PelletStoveUnsupportedError(
+                f"Fan regulation does not exist in the {self._dialect.name} dialect"
+            )
+
     async def async_get_state(self, *, include_diagnostics: bool = True) -> StoveState:
         """Fetch common/preferences and optionally the slow diagnostic counters."""
-        values = await self.async_read_many(
-            self._dialect.state_registers(include_diagnostics)
+        async with self._request_lock:
+            dialect, fetched = await self._dialect_unlocked()
+        values = await self._read_many(
+            dialect.state_registers(include_diagnostics), fetched
         )
-        return self._dialect.build_state(values, include_diagnostics)
+        return dialect.build_state(values, include_diagnostics)

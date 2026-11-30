@@ -6,6 +6,13 @@ import pytest
 from .stove_server import StoveServer
 
 
+def pytest_collection_modifyitems(items):
+    """Mark the tests that mock HTTP with aioresponses (see the `http` fixture)."""
+    for item in items:
+        if "http" in getattr(item, "fixturenames", ()):
+            item.add_marker(pytest.mark.aioresponses)
+
+
 @pytest.fixture
 def frames():
     return {

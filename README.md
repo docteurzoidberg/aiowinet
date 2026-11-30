@@ -42,13 +42,15 @@ print(f"Power state: {state.power_state.label}")
 
 | API | Purpose |
 | --- | --- |
-| `PelletStove(host, *, session=None, timeout=5.0)` | Create a client for a hostname or address with optional port. |
+| `PelletStove(host, *, session=None, timeout=5.0, dialect=None, power_guard=900.0)` | Create a client for a hostname or address with optional port. The answer format (dialect) is recognised on the first read, or forced with `dialect="ram_eep"`. `power_guard` is explained under `async_set_power`. |
+| `dialect` | Name of the dialect the stove speaks (`"ram_eep"`), or `None` before the first read. |
 | `async_get_state(include_diagnostics=True)` | Read common status and preferences into an immutable `StoveState`. Set `include_diagnostics=False` to skip alarm and usage counters; those fields will be `None`. |
 | `async_read(register)`, `async_read_many(registers)` | Read and decode registers. Batch reads issue one request per register category. |
 | `async_write(register, value)` | Validate and write a register, then return the decoded readback. |
-| `async_set_power(on)` | Toggle only when the reported state requires it and return a `PowerCommandOutcome` (`toggled`, `unchanged`, or `blocked`, plus the state read under the request lock). Unknown states and `TOGGLE_BLOCKED_STATES` (final cleaning, standby, alarms) block toggles. The stove typically reports the new power state a minute or more after a toggle and keeps the old state until then, so do not repeat the command in that window: a second toggle cancels the first. `PelletStovePowerOutcomeUnknownError` means the toggle was sent without a readable acknowledgement. |
-| `async_toggle_power()` | Send the raw toggle command. Prefer `async_set_power` when you know the desired state. |
-| `async_set_fan_regulation(channel, value)` | Set `fan2` or `fan3` to `off`, `1`–`5`, or `auto` while preserving the other channel. |
+| `async_set_power(on)` | Toggle only when the reported state requires it and return a `PowerCommandOutcome` (`toggled`, `unchanged`, `blocked` or `pending`, plus the state read under the request lock). Unknown states and `TOGGLE_BLOCKED_STATES` (final cleaning, standby, alarms) block toggles. The stove typically reports the new power state a minute or more after a toggle and keeps the old state until then, and a second toggle would cancel the first: until a read confirms the command, `async_set_power` returns `pending` and sends nothing. Lighting or running confirms "on"; final cleaning or off confirms "off" (every shutdown ends with final cleaning); an alarm ends the attempt. The guard is dropped after `power_guard` seconds without confirmation. `PelletStovePowerOutcomeUnknownError` means the toggle was sent without a readable acknowledgement; the guard stays in place. |
+| `pending_power`, `clear_pending_power()` | The requested state of an unconfirmed power command (`True`, `False` or `None`), and a way to forget it after checking the stove. |
+| `async_toggle_power()` | Send the raw toggle command, bypassing every guard. Prefer `async_set_power` when you know the desired state. |
+| `async_set_fan_regulation(channel, value)` | Set `fan2` or `fan3` to `off`, `1`–`5`, or `auto` while preserving the other channel. RAM/EEPROM dialect only. |
 | `async_close()` | Close the client-owned session. The async context manager also closes it. |
 
 Register definitions and encoding helpers live in
@@ -60,7 +62,8 @@ a command's sequence of requests. Use one client per stove to share the queue.
 
 Unknown power codes retain their integer value with a label of
 `unknown_<code>` and `is_known=False`. The enum reports both active heating and
-ashpan cleaning as `on`. Off and unknown states zero stale power, flue
+ashpan cleaning as `on`. An alarm is neither on nor off (`is_alarm`): the stove
+stopped and waits for the user. Off and unknown states zero stale power, flue
 temperature, and fan speed. A fan channel with an unsupported code is `None`;
 the client refuses a write that would overwrite an unknown setting on the
 other channel.
@@ -75,6 +78,8 @@ other channel.
 | `PelletStoveRejectedError` | Explicit rejection by the stove; a `PelletStoveResponseError` |
 | `PelletStovePowerOutcomeUnknownError` | A power toggle was sent but its acknowledgement was lost or unreadable |
 | `PelletStoveReadOnlyError` | Attempted write to a read-only register |
+| `PelletStoveUnsupportedDialectError` | The stove answers in a format this version cannot read; a `PelletStoveResponseError` |
+| `PelletStoveUnsupportedError` | The operation does not exist in the stove's dialect |
 | `PelletStoveValueError` | Invalid host or unsupported or out-of-range input; also a `ValueError` |
 
 ## Compatibility

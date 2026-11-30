@@ -6,8 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
+
 ### Added
 
+- Dialect detection: the answer format is recognised on the first read, and
+  `PelletStove.dialect` names it. `PelletStove(..., dialect="ram_eep")` skips
+  detection. A module that answers in a known format not supported yet
+  (`params`, `registers`) raises `PelletStoveUnsupportedDialectError` naming it.
+- `PowerState.is_off` and `PowerState.is_alarm`, and `ALARM_STATES`: an alarm
+  is neither on nor off.
+- **Breaking:** `PowerResult.PENDING`. After a toggle, `async_set_power`
+  returns `pending` and sends nothing until a read confirms the command:
+  lighting or running confirms "on"; final cleaning or off confirms "off",
+  since every shutdown ends with final cleaning; an alarm ends the attempt.
+  Intermediate statuses keep the command pending. The guard is dropped after
+  `power_guard` seconds (default 900) without confirmation, or by
+  `clear_pending_power()`; `pending_power` tells what is pending. A lost
+  acknowledgement keeps the guard. Version 1 left this to every caller, and a
+  second toggle cancels the first.
+- `PelletStoveUnsupportedError` for operations a dialect does not have, such
+  as the fan regulation outside the RAM/EEPROM dialect.
 - `aiopelletstove.dialects`: the answer format of the module ("dialect") is now
   a separate layer. The current RAM/EEPROM register map moves to
   `aiopelletstove.dialects.ram_eep`; `aiopelletstove.registers` still exports
@@ -18,6 +37,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Breaking:** `StoveState.target_temperature` is a `float`: other dialects
+  set it in half degrees.
+- **Breaking:** `StoveState.standby_mode`, `buzzer` and `enable_fan` may be
+  `None`, for dialects that do not have them. The RAM/EEPROM dialect always
+  sets them.
+- A client that does not know its dialect yet reads category 2 before its
+  first write, to recognise it.
 - An HTTP error status (4xx or 5xx) now raises `PelletStoveResponseError`
   instead of `PelletStoveConnectionError`, with the status in the message. The
   stove was reached and answered; only transport failures and timeouts remain

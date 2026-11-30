@@ -3,7 +3,6 @@ import json
 
 import aiohttp
 import pytest
-from aioresponses import CallbackResult
 
 from aiopelletstove import (
     PelletStove,
@@ -16,6 +15,9 @@ from aiopelletstove import (
     PowerState,
 )
 from aiopelletstove import registers as r
+
+# aioresponses does not support aiohttp 3.14 yet: skip this module where it is absent.
+CallbackResult = pytest.importorskip("aioresponses").CallbackResult
 
 URL = "http://stove.example/ajax/get-registers"
 SET_URL = "http://stove.example/ajax/set-register"
@@ -136,7 +138,9 @@ async def test_concurrent_read_cannot_interleave_with_command(
 
     http.post(URL, callback=respond, repeat=True)
     http.post(SET_URL, callback=respond, repeat=True)
-    async with PelletStove("stove.example") as stove, asyncio.timeout(5):
+    # The dialect is given so that no detection read precedes the command.
+    stove = PelletStove("stove.example", dialect="ram_eep")
+    async with stove, asyncio.timeout(5):
         await asyncio.gather(command(stove, *args), concurrent_read(stove))
     assert requests == [*expected, ("020", "5")]
 
@@ -255,7 +259,7 @@ async def test_missing_counter_high_byte_is_rejected(http):
 @pytest.mark.parametrize("operation", ["write", "toggle"])
 async def test_device_rejection(http, operation):
     http.post(SET_URL if operation == "write" else URL, payload={"result": False})
-    async with PelletStove("stove.example") as stove:
+    async with PelletStove("stove.example", dialect="ram_eep") as stove:
         with pytest.raises(PelletStoveResponseError):
             if operation == "write":
                 await stove.async_write(r.POWER_LEVEL, 3)
@@ -277,7 +281,7 @@ async def test_injected_session_remains_open(http, frames):
 async def test_write_returns_confirmed_readback(http, register, value, raw):
     http.post(SET_URL, payload={"result": True})
     http.post(URL, payload={"ram": [], "eep": [[1, register.reg_id, raw]]})
-    async with PelletStove("stove.example") as stove:
+    async with PelletStove("stove.example", dialect="ram_eep") as stove:
         assert await stove.async_write(register, value) == value
     write_calls = next(
         calls for key, calls in http.requests.items() if str(key[1]) == SET_URL

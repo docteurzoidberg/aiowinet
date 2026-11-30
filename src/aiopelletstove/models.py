@@ -35,6 +35,15 @@ class PowerState(IntEnum):
         return self in ON_STATES
 
     @property
+    def is_off(self) -> bool:
+        return self == PowerState.OFF
+
+    @property
+    def is_alarm(self) -> bool:
+        """In alarm the stove is neither on nor off: it waits for the user."""
+        return self in ALARM_STATES
+
+    @property
     def label(self) -> str:
         return POWER_STATE_LABELS.get(self, f"unknown_{self.value}")
 
@@ -48,6 +57,7 @@ ON_STATES = frozenset(
         PowerState.ASHPAN_CLEANING,
     }
 )
+ALARM_STATES = frozenset({PowerState.ALARM, PowerState.ALARM_MEMORY})
 # States in which the effect of the power toggle is undocumented or unsafe.
 TOGGLE_BLOCKED_STATES = frozenset(
     {
@@ -65,6 +75,7 @@ class PowerResult(StrEnum):
     TOGGLED = "toggled"
     UNCHANGED = "unchanged"
     BLOCKED = "blocked"
+    PENDING = "pending"
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,11 +117,11 @@ class StoveState:
     power_state: PowerState
     current_power: int
     fan_speed: int
-    target_temperature: int
+    target_temperature: float
     power_level: int
-    standby_mode: bool
-    buzzer: bool
-    enable_fan: bool
+    standby_mode: bool | None
+    buzzer: bool | None
+    enable_fan: bool | None
     fan2_regulation: FanRegulation | None
     fan3_regulation: FanRegulation | None
     last_alarm: int | None = None

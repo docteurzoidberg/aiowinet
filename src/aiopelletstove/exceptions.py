@@ -31,3 +31,11 @@ class PelletStoveReadOnlyError(PelletStoveError):
 
 class PelletStoveValueError(PelletStoveError, ValueError):
     """Unsupported or out-of-range input."""
+
+
+class PelletStoveUnsupportedDialectError(PelletStoveResponseError):
+    """The module answers in a format (dialect) this version cannot read."""
+
+
+class PelletStoveUnsupportedError(PelletStoveError):
+    """The operation does not exist in the dialect spoken by this stove."""

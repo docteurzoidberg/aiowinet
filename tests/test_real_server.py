@@ -34,7 +34,9 @@ async def test_state_over_http(stove_server):
 async def test_write_returns_readback_over_http(stove_server):
     async with PelletStove(stove_server.host) as stove:
         assert await stove.async_write(r.TARGET_TEMPERATURE, 24) == 24
-    assert stove_server.requests[0] == {
+    # A fresh client first reads category 2 to recognise the dialect.
+    assert stove_server.requests[0] == {"key": "020", "category": "2"}
+    assert stove_server.requests[1] == {
         "key": "002",
         "memory": "1",
         "regId": "125",
