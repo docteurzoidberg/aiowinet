@@ -55,3 +55,40 @@ async def test_missing_endpoint(params_server):
     async with PelletStove(params_server.host) as stove:
         with pytest.raises(PelletStoveResponseError, match="404"):
             await stove.async_get_module_info()
+
+
+async def test_fields_sent_with_the_registers(params_server):
+    async with PelletStove(params_server.host) as stove:
+        assert (stove.module_model, stove.module_name, stove.module_signal) == (
+            None,
+            None,
+            None,
+        )
+        await stove.async_get_state()
+        assert stove.module_model == 1
+        assert stove.module_name == "NO NAME"
+        assert stove.module_signal == 4
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"model": "1", "name": 3, "signal": 9},
+        {"model": True, "name": None, "signal": -1},
+    ],
+)
+async def test_malformed_fields_sent_with_the_registers(params_server, fields):
+    params_server.answer_fields = fields
+    async with PelletStove(params_server.host) as stove:
+        await stove.async_get_state()
+        assert (stove.module_model, stove.module_name, stove.module_signal) == (
+            None,
+            None,
+            None,
+        )
+
+
+async def test_ram_eep_answers_without_these_fields(stove_server):
+    async with PelletStove(stove_server.host) as stove:
+        await stove.async_get_state()
+        assert stove.module_model is None

@@ -133,6 +133,7 @@ class PelletStove:
             raise PelletStoveValueError("power_guard must be positive")
         self._power_guard = power_guard
         self._pending_power: _PendingPower | None = None
+        self._answer_fields: dict[str, object] = {}
         self._request_lock = asyncio.Lock()
         self._next_request_at = float("-inf")
 
@@ -201,6 +202,9 @@ class PelletStove:
         )
         dialect = self._dialect or self._detect(payload)
         raw = dialect.parse_registers(payload, category)
+        self._answer_fields = {
+            key: payload[key] for key in ("model", "name", "signal") if key in payload
+        }
         profile = self._profile or dialect.select_profile(payload)
         if self._profile is None:
             _LOGGER.debug("Stove registers read with the %s profile", profile.name)
@@ -239,6 +243,27 @@ class PelletStove:
     def dialect(self) -> str | None:
         """Name of the dialect the stove speaks, or None before the first read."""
         return None if self._dialect is None else self._dialect.name
+
+    @property
+    def module_model(self) -> int | None:
+        """Module model number sent with the last register answer, if any.
+
+        The module web application names models from it (1 is "L023 - 1").
+        """
+        model = self._answer_fields.get("model")
+        return model if type(model) is int else None
+
+    @property
+    def module_name(self) -> str | None:
+        """Name of the module sent with the last register answer, if any."""
+        name = self._answer_fields.get("name")
+        return name if isinstance(name, str) else None
+
+    @property
+    def module_signal(self) -> int | None:
+        """Wi-Fi level (0 to 4) sent with the last register answer, if any."""
+        signal = self._answer_fields.get("signal")
+        return signal if type(signal) is int and 0 <= signal <= 4 else None
 
     @property
     def profile(self) -> Profile | None:

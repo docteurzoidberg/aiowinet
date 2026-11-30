@@ -64,6 +64,8 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
   They record requests and reproduce quirks of real modules: stray data after
   the JSON body, an answer for another category, stale values, slow answers,
   HTTP errors and rejected commands.
+- `module_model`, `module_name` and `module_signal`: the module model number,
+  name and Wi-Fi level sent along with register answers (`params` dialect).
 - `async_get_module_info()` and `ModuleInfo`: firmware version, firmware update
   availability, Wi-Fi level and RSSI of the module, from `/ajax/get-status`.
   The IP addresses and network name of that answer are not kept.
