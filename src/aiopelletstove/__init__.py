@@ -1,6 +1,6 @@
 """Async pellet stove register client."""
 
-from ._profile import Profile
+from ._profile import PowerSwitch, Profile
 from .client import DEFAULT_POWER_GUARD, PelletStove
 from .dialects import PROFILES
 from .exceptions import (
@@ -52,6 +52,7 @@ __all__ = [
     "PowerCommandOutcome",
     "PowerResult",
     "PowerState",
+    "PowerSwitch",
     "Profile",
     "Register",
     "StoveAlarm",

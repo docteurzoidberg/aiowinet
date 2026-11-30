@@ -16,8 +16,6 @@ yet: reports from owners are welcome.
 
 What other projects report and is not used yet (facts only):
 
-- Power on and off by writing register 1: ``0x5A00`` on, ``0xA500`` off (an
-  absolute command, no toggle); turning off also clears an alarm.
 - Thermorossi IDRA 21 (hydro), firmware 0.81: status in register 6 (low byte
   phase, bit 256 pump, bit 2048 automatic mode); water temperature register
   18; water set point register 112 (65 to 73). Source:
@@ -33,7 +31,7 @@ See WINET-API.md for the protocol reference.
 
 from collections.abc import Mapping
 
-from .._profile import Profile
+from .._profile import PowerSwitch, Profile
 from .._register import Register, Value
 from ..const import API_KEY_SET_REGISTER
 from ..exceptions import PelletStoveResponseError
@@ -109,6 +107,8 @@ FLUE_TEMPERATURE = Register(
     "flue_temperature", "register", 21, category=1, read_only=True
 )
 PELLET_RESERVE = Register("pellet_reserve", "register", 10, category=1, read_only=True)
+# On and off: absolute writes, 0x5A00 on and 0xA500 off (bitwise complements).
+POWER_COMMAND = Register("power_command", "register", 1, category=1)
 ALARM_LOW = Register("alarm_bits", "register", 8, category=1, read_only=True)
 ALARM_HIGH = Register("alarm_bits_high", "register", 9, category=1, read_only=True)
 
@@ -157,7 +157,10 @@ THERMOROSSI = Profile(
     alarm_names=ALARM_NAMES,
     alarms_in_every_status=True,
     # On and off are absolute writes of register 1 on these boards, not a
-    # toggle: power commands are not implemented for this profile yet.
+    # toggle; turning off clears an alarm, as thermorossi-ha reports.
+    power_switch=PowerSwitch(
+        POWER_COMMAND, on=0x5A00, off=0xA500, off_clears_alarm=True
+    ),
     power_toggle_request=None,
     alarm_clear_request=None,
     source="notarobot63/thermorossi-ha (MIT), const.py",

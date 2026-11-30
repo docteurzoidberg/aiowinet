@@ -5,8 +5,10 @@ import pytest
 from aiopelletstove import (
     Activity,
     PelletStove,
+    PelletStoveRejectedError,
     PelletStoveUnsupportedError,
     PelletStoveValueError,
+    PowerResult,
     PowerState,
     StoveAlarm,
 )
@@ -92,17 +94,92 @@ async def test_missing_probes_are_none(registers_server):
     assert state.low_pellets is True
 
 
-async def test_power_commands_are_not_sent_yet(registers_server):
+ON = {"key": "002", "regId": "1", "value": "23040", "result": "false"}
+OFF = {"key": "002", "regId": "1", "value": "42240", "result": "false"}
+
+
+def commands(server):
+    return [req for req in server.requests if req.get("key") != "020"]
+
+
+@pytest.mark.parametrize(
+    "code,on,sent",
+    [
+        (0, True, ON),
+        (1, True, ON),
+        (7, True, ON),  # waiting for the schedule: an absolute "on" is safe
+        (2, True, None),  # already starting
+        (3, True, None),
+        (3, False, OFF),
+        (6, False, OFF),
+        (7, False, OFF),  # waiting for the schedule is not off
+        (0, False, None),
+        (1, False, None),
+    ],
+)
+async def test_absolute_on_and_off(registers_server, code, on, sent):
+    registers_server.power_state = code
+    async with PelletStove(registers_server.host) as stove:
+        outcome = await stove.async_set_power(on)
+    assert outcome.result == (PowerResult.TOGGLED if sent else PowerResult.UNCHANGED)
+    assert commands(registers_server) == ([sent] if sent else [])
+    if sent:
+        # As the module web application sends it, at set-register.
+        assert registers_server.bodies[-1] == (
+            f"key=002&regId=1&value={sent['value']}&result=false"
+        )
+
+
+@pytest.mark.parametrize("code", [8, 9, 42])
+async def test_nothing_is_sent_in_alarm_or_unknown_status(registers_server, code):
+    registers_server.power_state = code
+    async with PelletStove(registers_server.host) as stove:
+        for on in (True, False):
+            assert (await stove.async_set_power(on)).result == PowerResult.BLOCKED
+    assert commands(registers_server) == []
+
+
+async def test_a_new_command_replaces_a_pending_one(registers_server):
     registers_server.power_state = 0
     async with PelletStove(registers_server.host) as stove:
-        with pytest.raises(PelletStoveUnsupportedError, match="thermorossi"):
+        assert (await stove.async_set_power(True)).result == PowerResult.TOGGLED
+        assert stove.pending_power is True
+        # Still reported off: the user changes their mind at once.
+        assert (await stove.async_set_power(False)).result == PowerResult.UNCHANGED
+        assert (await stove.async_set_power(True)).result == PowerResult.TOGGLED
+        registers_server.power_state = 2
+        await stove.async_get_state()
+        assert stove.pending_power is None
+    assert commands(registers_server) == [ON, ON]
+
+
+async def test_clear_alarm_by_turning_off(registers_server):
+    registers_server.power_state = 8
+    async with PelletStove(registers_server.host) as stove:
+        assert (await stove.async_clear_alarm()).result == PowerResult.TOGGLED
+        assert stove.pending_power is False
+        registers_server.power_state = 0
+        await stove.async_get_state()
+        assert stove.pending_power is None
+        assert (await stove.async_clear_alarm()).result == PowerResult.BLOCKED
+    assert commands(registers_server) == [OFF]
+
+
+async def test_rejected_command(registers_server):
+    registers_server.power_state = 0
+    registers_server.body = '{"result": false}'
+    async with PelletStove(registers_server.host, profile="thermorossi") as stove:
+        with pytest.raises(PelletStoveRejectedError):
             await stove.async_set_power(True)
+        assert stove.pending_power is None
+
+
+async def test_no_toggle_on_these_boards(registers_server):
+    async with PelletStove(registers_server.host) as stove:
+        await stove.async_get_state()
         with pytest.raises(PelletStoveUnsupportedError, match="thermorossi"):
             await stove.async_toggle_power()
-        registers_server.power_state = 8
-        with pytest.raises(PelletStoveUnsupportedError, match="thermorossi"):
-            await stove.async_clear_alarm()
-    assert all(req.get("key") == "020" for req in registers_server.requests)
+    assert commands(registers_server) == []
 
 
 async def test_set_point_write(registers_server):

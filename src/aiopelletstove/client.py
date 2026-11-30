@@ -12,7 +12,7 @@ import aiohttp
 from yarl import URL
 
 from . import registers as r
-from ._profile import Profile
+from ._profile import PowerSwitch, Profile
 from .const import (
     API_KEY_GET_REGISTERS,
     API_KEY_SET_REGISTER,
@@ -207,7 +207,8 @@ class PelletStove:
         self._dialect, self._profile = dialect, profile
         reg = profile.power_state
         if (reg.memory, reg.reg_id) in raw:
-            self._observe_power_state(profile.status(raw[(reg.memory, reg.reg_id)]))
+            code = int(self._decode_register(reg, raw))
+            self._observe_power_state(profile.status(code))
         return raw
 
     @staticmethod
@@ -337,11 +338,18 @@ class PelletStove:
             return await self._toggle_unlocked()
 
     async def async_set_power(self, on: bool) -> PowerCommandOutcome:
-        """Toggle only when needed, judged from a read under the request lock.
+        """Turn the stove on or off when needed, judged from a read under the lock.
 
-        No toggle is sent for unknown states, final cleaning, standby or
-        alarms (``BLOCKED_ACTIVITIES``).
-        ``TOGGLED`` means the stove acknowledged the toggle; it typically
+        Boards with an absolute on/off command (``Profile.power_switch``, such
+        as Thermorossi boards) get it; it is sent in every status but alarms
+        (clear them with ``async_clear_alarm``) and unknown statuses. "Off" is
+        unchanged only when the stove is off; "on" when it is on or starting.
+        It is tracked as pending like a toggle, but a new command replaces a
+        pending one instead of being refused: it cannot cancel it by mistake.
+
+        Other boards get the power toggle, which is not sent for unknown
+        states, final cleaning, standby or alarms (``BLOCKED_ACTIVITIES``).
+        ``TOGGLED`` means the stove acknowledged the command; it typically
         reports the new power state a minute or more later, and the register
         keeps the old state until then. A second toggle in that window would
         cancel the first, so the client returns ``PENDING`` without sending
@@ -357,17 +365,32 @@ class PelletStove:
         Other errors mean no toggle was sent.
         """
         async with self._request_lock:
-            profile, state = await self._read_power_state_unlocked()
-            request = self._toggle_request(profile)
-            if (pending := self._pending_outcome(state)) is not None:
+            dialect, profile, state = await self._read_power_state_unlocked()
+            switch = profile.power_switch
+            if switch is None:
+                path, request = "/ajax/get-registers", self._toggle_request(profile)
+            else:
+                raw = switch.on if on else switch.off
+                path = "/ajax/set-register"
+                request = dialect.write_request(switch.register, raw)
+            # A second toggle would cancel the first; an absolute command
+            # simply replaces a pending one.
+            pending = self._pending_outcome(state)
+            if pending is not None and switch is None:
                 return pending
-            if state.activity in BLOCKED_ACTIVITIES:
-                return PowerCommandOutcome(PowerResult.BLOCKED, state)
-            if state.is_on == on:
+            if switch is None:
+                if state.activity in BLOCKED_ACTIVITIES:
+                    return PowerCommandOutcome(PowerResult.BLOCKED, state)
+                unchanged = state.is_on == on
+            else:
+                if state.activity in (Activity.ALARM, Activity.UNKNOWN):
+                    return PowerCommandOutcome(PowerResult.BLOCKED, state)
+                unchanged = state.is_on if on else state.is_off
+            if unchanged:
                 return PowerCommandOutcome(PowerResult.UNCHANGED, state)
             confirms = (_CONFIRMS_ON if on else _CONFIRMS_OFF) | {Activity.ALARM}
             await self._send_power_command_unlocked(
-                _PendingPower(on, self._now(), confirms), request
+                _PendingPower(on, self._now(), confirms), path, request
             )
             return PowerCommandOutcome(PowerResult.TOGGLED, state)
 
@@ -386,22 +409,30 @@ class PelletStove:
         states, and ``pending`` while a previous power command is unconfirmed.
         The command stays pending until the stove reports final cleaning or
         off, like a shutdown. Raises ``PelletStoveUnsupportedError`` when the
-        stove's dialect has no known way to clear an alarm, and the errors of
-        ``async_set_power`` otherwise.
+        stove's profile has no known way to clear an alarm, and the errors of
+        ``async_set_power`` otherwise. The command is the profile's
+        ``alarm_clear_request`` (the toggle, on Micronova boards), or the off
+        value of its ``power_switch`` when that clears alarms (Thermorossi).
         """
         async with self._request_lock:
-            profile, state = await self._read_power_state_unlocked()
-            request = profile.alarm_clear_request
-            if request is None:
+            dialect, profile, state = await self._read_power_state_unlocked()
+            switch: PowerSwitch | None = profile.power_switch
+            if switch is not None and switch.off_clears_alarm:
+                path = "/ajax/set-register"
+                request = dialect.write_request(switch.register, switch.off)
+            elif profile.alarm_clear_request is not None:
+                path, request = "/ajax/get-registers", dict(profile.alarm_clear_request)
+            else:
                 raise PelletStoveUnsupportedError(
                     f"Clearing an alarm is not known for the {profile.name} profile"
                 )
-            if (pending := self._pending_outcome(state)) is not None:
+            pending = self._pending_outcome(state)
+            if pending is not None and switch is None:
                 return pending
             if not state.is_alarm:
                 return PowerCommandOutcome(PowerResult.BLOCKED, state)
             await self._send_power_command_unlocked(
-                _PendingPower(False, self._now(), _CONFIRMS_OFF), dict(request)
+                _PendingPower(False, self._now(), _CONFIRMS_OFF), path, request
             )
             return PowerCommandOutcome(PowerResult.TOGGLED, state)
 
@@ -409,13 +440,15 @@ class PelletStove:
     def _now() -> float:
         return asyncio.get_running_loop().time()
 
-    async def _read_power_state_unlocked(self) -> tuple[Profile, StoveStatus]:
-        _, profile, fetched = await self._dialect_unlocked()
+    async def _read_power_state_unlocked(
+        self,
+    ) -> tuple[Dialect, Profile, StoveStatus]:
+        dialect, profile, fetched = await self._dialect_unlocked()
         reg = profile.power_state
         raw = fetched.get(reg.category)
         if raw is None:
             raw = await self._fetch_category_unlocked(reg.category)
-        return profile, profile.status(int(self._decode_register(reg, raw)))
+        return dialect, profile, profile.status(int(self._decode_register(reg, raw)))
 
     def _pending_outcome(self, state: StoveStatus) -> PowerCommandOutcome | None:
         """``pending`` while an unconfirmed command is guarded, else None."""
@@ -431,11 +464,11 @@ class PelletStove:
         return None
 
     async def _send_power_command_unlocked(
-        self, pending: _PendingPower, request: dict[str, str]
+        self, pending: _PendingPower, path: str, request: dict[str, str]
     ) -> None:
         self._pending_power = pending
         try:
-            response = await self._post_unlocked("/ajax/get-registers", request)
+            response = await self._post_unlocked(path, request)
             if response.get("result") is not True:
                 raise PelletStoveResponseError("Power command was not acknowledged")
         except PelletStoveRejectedError:

@@ -33,10 +33,16 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
   Thermorossi boards, from the register map of notarobot63/thermorossi-ha
   (MIT). Reads the status (`ThermorossiStatus`, its own 0-9 table), set point,
   room temperature (`None` without a room probe), power level, fan level, flue
-  temperature, low pellets and 17 alarms over registers 8 and 9. Power
-  commands are refused (`PelletStoveUnsupportedError`) until they are written
-  for these boards, which switch on and off with absolute writes, not a toggle.
+  temperature, low pellets and 17 alarms over registers 8 and 9.
   `FakeRegistersStove` in `aiopelletstove.testing`.
+- `PowerSwitch`: boards with an absolute on/off command instead of the toggle.
+  Thermorossi boards write `0x5A00` (on) or `0xA500` (off) to register 1, as
+  thermorossi-ha does; turning off also clears an alarm, so
+  `async_clear_alarm` uses it there. `async_set_power` sends it in every
+  status but alarms and unknown statuses; the command is tracked as pending
+  like a toggle, but a new command replaces a pending one instead of being
+  refused, since it cannot cancel it by mistake. Boards without a toggle
+  refuse `async_toggle_power` (`PelletStoveUnsupportedError`).
 - `StoveState.fan_level` and `StoveState.low_pellets`; `StoveAlarm` gains the
   Thermorossi alarms and `UNKNOWN`, reported for a set bit a profile does not
   name.

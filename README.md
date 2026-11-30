@@ -54,8 +54,8 @@ print(f"Power state: {state.power_state.label}")
 | `async_get_state(include_diagnostics=True)` | Read common status and preferences into an immutable `StoveState`. Set `include_diagnostics=False` to skip alarm and usage counters; those fields will be `None`. |
 | `async_read(register)`, `async_read_many(registers)` | Read and decode registers. Batch reads issue one request per register category. |
 | `async_write(register, value)` | Validate and write a register, then return the decoded readback. |
-| `async_set_power(on)` | Toggle only when the reported state requires it and return a `PowerCommandOutcome` (`toggled`, `unchanged`, `blocked` or `pending`, plus the state read under the request lock). Unknown states and `TOGGLE_BLOCKED_STATES` (final cleaning, standby, alarms) block toggles. The stove typically reports the new power state a minute or more after a toggle and keeps the old state until then, and a second toggle would cancel the first: until a read confirms the command, `async_set_power` returns `pending` and sends nothing. Lighting or running confirms "on"; final cleaning or off confirms "off" (every shutdown ends with final cleaning); an alarm ends the attempt. The guard is dropped after `power_guard` seconds without confirmation. `PelletStovePowerOutcomeUnknownError` means the toggle was sent without a readable acknowledgement; the guard stays in place. |
-| `async_clear_alarm()` | Clear an alarm as the stove's panel does, by turning it off: the alarm is cleared, the stove runs its final cleaning, then is off and can be lit again. Sends nothing outside alarm states (`blocked`); guarded like a shutdown (`pending` until final cleaning or off). `params` dialect; how to clear an alarm in `ram_eep` is not established yet. |
+| `async_set_power(on)` | Send the absolute on or off command of boards that have one (Thermorossi: refused only in alarms and unknown statuses; a new command replaces a pending one). Otherwise, toggle only when the reported state requires it and return a `PowerCommandOutcome` (`toggled`, `unchanged`, `blocked` or `pending`, plus the state read under the request lock). Unknown states and `TOGGLE_BLOCKED_STATES` (final cleaning, standby, alarms) block toggles. The stove typically reports the new power state a minute or more after a toggle and keeps the old state until then, and a second toggle would cancel the first: until a read confirms the command, `async_set_power` returns `pending` and sends nothing. Lighting or running confirms "on"; final cleaning or off confirms "off" (every shutdown ends with final cleaning); an alarm ends the attempt. The guard is dropped after `power_guard` seconds without confirmation. `PelletStovePowerOutcomeUnknownError` means the toggle was sent without a readable acknowledgement; the guard stays in place. |
+| `async_clear_alarm()` | Clear an alarm as the stove's panel does, by turning it off: the alarm is cleared, the stove runs its final cleaning, then is off and can be lit again. Sends nothing outside alarm states (`blocked`); guarded like a shutdown (`pending` until final cleaning or off). `params_model1` and `thermorossi` profiles; how to clear an alarm in `ram_eep` is not established yet. |
 | `pending_power`, `clear_pending_power()` | The requested state of an unconfirmed power command (`True`, `False` or `None`), and a way to forget it after checking the stove. |
 | `async_toggle_power()` | Send the raw toggle command, bypassing every guard. Prefer `async_set_power` when you know the desired state. |
 | `async_set_fan_regulation(channel, value)` | Set `fan2` or `fan3` to `off`, `1`–`5`, or `auto` while preserving the other channel. RAM/EEPROM dialect only. |
@@ -93,7 +93,7 @@ and chooses the profile on its first read; `stove.profile` tells which one.
 | Profile | Dialect | Stoves | Module firmware | Status |
 | --- | --- | --- | --- | --- |
 | `params_model1` | `params` | **Invicta** (Fontica 8, verified). Other projects report the same answers on Ravelli, Piazzetta and Stufe a Pellet Italia stoves, and on Thermorossi stoves with firmware 0.43 or 0.79 | 0.42 verified; 0.17, 0.43, 0.51, 0.79 reported | **verified** on an Invicta Fontica 8, firmware 0.42 |
-| `thermorossi` | `registers` | **Thermorossi** (thermorossi-ha; the IDRA 21 hydro and Slimquadro 9 Evo share the main registers) | 0.73, 0.81 reported | **experimental**: map from other projects, not confirmed through this library yet; power commands not implemented yet |
+| `thermorossi` | `registers` | **Thermorossi** (thermorossi-ha; the IDRA 21 hydro and Slimquadro 9 Evo share the main registers) | 0.73, 0.81 reported | **experimental**: map from other projects, not confirmed through this library yet |
 | `ram_eep_micronova` | `ram_eep` | Micronova boards answering with RAM/EEPROM addresses (reported: Duepi EVO, Bestove) | not documented | the aiopelletstove 1.x map |
 
 What each profile provides:
@@ -102,9 +102,9 @@ What each profile provides:
 | --- | --- | --- | --- |
 | Room temperature, set point, power level | ✓ (half degrees) | ✓ (quarter degrees; no room probe: `None`) | ✓ |
 | Status table | Micronova (`PowerState`) | Thermorossi (`ThermorossiStatus`) | Micronova (`PowerState`) |
-| On and off | toggle, guarded | not yet | toggle, guarded |
+| On and off | toggle, guarded | absolute write of register 1 | toggle, guarded |
 | Alarms | 8 named alarms, in alarm states | 17 named alarms, in every status | last alarm code (diagnostics) |
-| Clear an alarm (`async_clear_alarm`) | ✓ | not yet | not established |
+| Clear an alarm (`async_clear_alarm`) | ✓ (the toggle) | ✓ (turning off) | not established |
 | Other | room fan 50–100 %, stand-by, buzzer | fan level 1–6, flue temperature, low pellets | flue temperature, current power, fan speed, fans 2 and 3, counters |
 
 A stove "reported" in the table was seen by another project with the same

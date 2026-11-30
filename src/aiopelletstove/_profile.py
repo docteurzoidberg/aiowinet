@@ -9,6 +9,17 @@ from .models import StoveAlarm, StoveStatus
 
 
 @dataclass(frozen=True)
+class PowerSwitch:
+    """An absolute on/off command: a register written with an on or off value."""
+
+    register: Register
+    on: int
+    off: int
+    # Turning off also clears an alarm (the stove's panel does the same).
+    off_clears_alarm: bool = False
+
+
+@dataclass(frozen=True)
 class Profile:
     """The register map of one kind of stove board, as data.
 
@@ -39,6 +50,8 @@ class Profile:
     alarm_names: tuple[StoveAlarm, ...] = ()
     # Alarm bits mean something in every status (otherwise only in alarms).
     alarms_in_every_status: bool = False
+    # Absolute on/off command, for boards that have one instead of the toggle.
+    power_switch: PowerSwitch | None = None
     # The power toggle request, or None when the board has no toggle.
     power_toggle_request: Mapping[str, str] | None = field(
         default_factory=lambda: {"key": API_KEY_TOGGLE_POWER}, compare=False
