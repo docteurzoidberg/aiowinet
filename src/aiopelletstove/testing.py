@@ -111,6 +111,9 @@ class FakeStove:
       append the start of another HTTP response.
     - ``wrong_category``: answer every register read for another category.
     - ``module_status``: answer to ``/ajax/get-status``.
+    - ``module_id``: identifier given in the UDP discovery answer, sent from
+      ``discovery_port`` on 127.0.0.1; ``discovery_answers = False`` makes the
+      fake ignore discovery.
     - ``responder``: an async callable ``(request, fields)`` called first for
       every request; it may wait, change the fake, return its own response,
       or call ``drop(request)`` to close the connection without answering.
@@ -132,6 +135,10 @@ class FakeStove:
         self.trailing_data = ""
         self.wrong_category = False
         self.module_status: dict[str, Any] = dict(MODULE_STATUS)
+        self.module_id = "WINET-0000F00D"
+        self.discovery_answers = True
+        self.discovery_port = 0
+        self._udp: asyncio.DatagramTransport | None = None
         self.responder: (
             Callable[[web.Request, dict[str, str]], Awaitable[web.Response | None]]
             | None
@@ -234,8 +241,16 @@ class FakeStove:
         await site.start()
         server: Any = site._server
         self.port = server.sockets[0].getsockname()[1]
+        loop = asyncio.get_running_loop()
+        self._udp, _ = await loop.create_datagram_endpoint(
+            lambda: _DiscoveryResponder(self), local_addr=("127.0.0.1", 0)
+        )
+        self.discovery_port = self._udp.get_extra_info("sockname")[1]
 
     async def stop(self) -> None:
+        if self._udp is not None:
+            self._udp.close()
+            self._udp = None
         if self._runner is not None:
             await self._runner.cleanup()
             self._runner = None
@@ -246,6 +261,24 @@ class FakeStove:
 
     async def __aexit__(self, *exc_info: object) -> None:
         await self.stop()
+
+
+class _DiscoveryResponder(asyncio.DatagramProtocol):
+    """Answers ``###discover`` like a module, for ``FakeStove``."""
+
+    def __init__(self, fake: FakeStove) -> None:
+        self.fake = fake
+        self.transport: asyncio.DatagramTransport | None = None
+
+    def connection_made(self, transport: asyncio.BaseTransport) -> None:
+        self.transport = transport  # type: ignore[assignment]
+
+    def datagram_received(self, data: bytes, addr: tuple[Any, ...]) -> None:
+        if data.strip() != b"###discover" or not self.fake.discovery_answers:
+            return
+        if self.transport is not None:
+            answer = f'WiNET 127.0.0.1 "{self.fake.module_id}"'
+            self.transport.sendto(answer.encode("ascii"), addr)
 
 
 class FakeRamEepStove(FakeStove):

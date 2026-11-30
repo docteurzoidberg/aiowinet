@@ -82,6 +82,24 @@ states zero stale power, flue temperature, and fan speed; a fan channel with an
 unsupported code is `None`, and the client refuses a write that would
 overwrite an unknown setting on the other channel.
 
+## Discovery
+
+A WiNET module answers the UDP datagram `###discover` (port 1025) with its
+address and a stable identifier, `WINET-` followed by 8 hexadecimal digits. The
+identifier does not change with the IP address or the module name, so it can
+identify a stove, and find it again after its address changed:
+
+```python
+from aiopelletstove import async_discover, async_get_module_id
+
+modules = await async_discover()  # broadcast, listens 2 s
+# [DiscoveredModule(host='192.168.1.40', module_id='WINET-0A1B2C3D')]
+module_id = await async_get_module_id("192.168.1.40")  # one module
+```
+
+`async_get_module_id` sends the datagram again when no answer comes (UDP may
+lose it), then raises `PelletStoveConnectionError`.
+
 ## Profiles
 
 A dialect is the shape of the module's answers; a **profile** says what the
@@ -145,6 +163,8 @@ can reproduce quirks of real modules: stray data after the JSON body
 (`trailing_data`), an answer for another category (`wrong_category`), stale
 values (`freeze()`), slow answers (`delay`), HTTP errors (`status`) and
 rejected commands (`toggle_body`).
+The fakes also answer discovery on 127.0.0.1, port `fake.discovery_port`,
+with `fake.module_id`; `discovery_answers = False` makes them silent.
 
 ## Errors
 
