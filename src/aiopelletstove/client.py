@@ -204,10 +204,11 @@ class PelletStove:
             if dialect.matches(payload):
                 _LOGGER.debug("Stove answers in the %s dialect", dialect.name)
                 return dialect
-        for key, name in PLANNED_DIALECTS.items():
-            if isinstance(payload.get(key), list):
+        for planned in PLANNED_DIALECTS:
+            if planned.matches(payload):
                 raise PelletStoveUnsupportedDialectError(
-                    f"The stove answers in the {name} dialect, not supported yet"
+                    f"The stove answers in the {planned.name} dialect,"
+                    " not supported yet"
                 )
         raise PelletStoveUnsupportedDialectError("Unknown stove answer format")
 

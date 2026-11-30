@@ -10,8 +10,11 @@ A typed asyncio client for reading and controlling Wi-Fi pellet stoves over
 the local Micronova-style HTTP register interface of WiNET-style modules. It
 speaks two of the module's answer formats ("dialects"): RAM/EEPROM addresses
 (`ram_eep`) and parameter lists (`params`, for instance Invicta, Ravelli or
-Piazzetta stoves). Read a complete stove state,
-write individual settings, or use the higher level power and fan controls.
+Piazzetta stoves). The `registers` format of Thermorossi stoves is
+recognised but not implemented yet; what is known about it and about the
+local REST `/api` is documented in `aiopelletstove.dialects`. Read a complete
+stove state, write individual settings, or use the higher level power and fan
+controls.
 
 ## Install
 
