@@ -1,6 +1,8 @@
 """Async HTTP client for the register protocol."""
 
 import asyncio
+import json
+import logging
 from collections.abc import Sequence
 from types import TracebackType
 from typing import Literal, Self
@@ -30,8 +32,25 @@ from .models import (
     StoveState,
 )
 
+_LOGGER = logging.getLogger(__name__)
 _READ_GAP = 0.1
 _WRITE_GAP = 0.15
+_JSON_DECODER = json.JSONDecoder()
+
+
+def _parse_json(text: str) -> object:
+    """Decode the first JSON value of a response body, ignoring trailing data.
+
+    Some WiNET modules append stray bytes after the JSON document, such as the
+    start of another HTTP response (seen on firmware 0.42 after a toggle).
+    """
+    stripped = text.lstrip()
+    payload, end = _JSON_DECODER.raw_decode(stripped)
+    if stripped[end:].strip():
+        _LOGGER.debug(
+            "Ignored %d characters after the JSON response body", len(stripped) - end
+        )
+    return payload
 
 
 class PelletStove:
@@ -99,7 +118,7 @@ class PelletStove:
             ) as response:
                 response.raise_for_status()
                 try:
-                    payload: object = await response.json(content_type=None)
+                    payload = _parse_json(await response.text())
                 except (ValueError, UnicodeError) as err:
                     raise PelletStoveResponseError("Invalid JSON response") from err
         except (aiohttp.ClientError, TimeoutError) as err:

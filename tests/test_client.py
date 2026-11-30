@@ -1,4 +1,5 @@
 import asyncio
+import json
 
 import aiohttp
 import pytest
@@ -408,3 +409,27 @@ async def test_failed_power_read_sends_no_toggle(http):
             await stove.async_set_power(True)
     calls = [call for group in http.requests.values() for call in group]
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "trailing",
+    [
+        "HTTP/1.1 200 OK\r\nServer: NetSoftware-httpd/0.3\r\n\r\n",
+        "\r\n\r\n",
+        '{"ram": []}',
+    ],
+    ids=["stray-http-response", "whitespace", "second-document"],
+)
+async def test_trailing_data_after_json_is_ignored(http, frames, trailing):
+    body = json.dumps(frames[2]) + trailing
+    http.post(URL, body="  " + body)
+    async with PelletStove("stove.example") as stove:
+        assert await stove.async_read(r.TARGET_TEMPERATURE) == 23
+
+
+async def test_trailing_data_after_toggle_acknowledgement_is_ignored(http):
+    http.post(URL, payload={"ram": [[0, 33, 0]], "eep": []})
+    http.post(URL, body='{"result":true}HTTP/1.1 200 OK\r\n')
+    async with PelletStove("stove.example") as stove:
+        outcome = await stove.async_set_power(True)
+    assert outcome.result == PowerResult.TOGGLED

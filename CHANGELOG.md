@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Accept a response whose JSON body is followed by stray data. Some WiNET
+  modules append bytes after the JSON document, such as the start of another
+  HTTP response; the first JSON value is now used and the rest is ignored
+  (logged at debug level). Previously the request failed with
+  `PelletStoveResponseError`.
+
 ## [1.1.0] - 2026-11-19
 
 ### Changed
