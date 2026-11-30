@@ -43,6 +43,14 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
   like a toggle, but a new command replaces a pending one instead of being
   refused, since it cannot cancel it by mistake. Boards without a toggle
   refuse `async_toggle_power` (`PelletStoveUnsupportedError`).
+- `params` dialect: the scales some firmwares (0.79) send with the values,
+  `tempDiv`, `setTempDiv` and `numPower`, are applied to the room
+  temperature, the set point and the highest power level, as the module web
+  application does (reported by notarobot63/thermorossi-ha). Without them
+  (firmware 0.42), the profile's own scales apply. `key=019` is not read:
+  firmwares 0.42 and 0.43 answer it with `{"result": false}`. A customisation
+  code other than the default 65535 is logged as a warning, since statuses
+  and alarms may then be named wrongly.
 - `async_set_fan_level()` (Thermorossi fan level 1 to 6). The Thermorossi
   power level is written from 1 to 5 only: on some of these boards 0 stops the
   stove, and a level setting must not double as an off command.

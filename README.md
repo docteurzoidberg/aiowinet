@@ -93,7 +93,7 @@ and chooses the profile on its first read; `stove.profile` tells which one.
 
 | Profile | Dialect | Stoves | Module firmware | Status |
 | --- | --- | --- | --- | --- |
-| `params_model1` | `params` | **Invicta** (Fontica 8, verified). Other projects report the same answers on Ravelli, Piazzetta and Stufe a Pellet Italia stoves, and on Thermorossi stoves with firmware 0.43 or 0.79 | 0.42 verified; 0.17, 0.43, 0.51, 0.79 reported | **verified** on an Invicta Fontica 8, firmware 0.42 |
+| `params_model1` | `params` | **Invicta** (Fontica 8, verified). Other projects report the same answers on Ravelli, Piazzetta and Stufe a Pellet Italia stoves, and on Thermorossi stoves with firmware 0.43 or 0.79 | 0.42 verified; 0.17, 0.43, 0.51, 0.79 reported (on 0.79 the module sends its own scales with the values: they are applied) | **verified** on an Invicta Fontica 8, firmware 0.42 |
 | `thermorossi` | `registers` | **Thermorossi** (thermorossi-ha; the IDRA 21 hydro and Slimquadro 9 Evo share the main registers) | 0.73, 0.81 reported | **experimental**: map from other projects, not confirmed through this library yet |
 | `ram_eep_micronova` | `ram_eep` | Micronova boards answering with RAM/EEPROM addresses (reported: Duepi EVO, Bestove) | not documented | the aiopelletstove 1.x map |
 

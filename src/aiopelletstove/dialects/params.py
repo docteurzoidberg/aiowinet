@@ -10,6 +10,7 @@ and stove boards may use other registers: a missing register is reported as
 an error rather than guessed. See WINET-API.md for the protocol reference.
 """
 
+import dataclasses
 import logging
 from collections.abc import Mapping
 
@@ -90,6 +91,56 @@ def decode_alarms(power_state: StoveStatus, bits: int) -> frozenset[StoveAlarm]:
     return PARAMS_MODEL1.decode_alarms(power_state, bits)
 
 
+# Customisation code (model variant) whose tables this profile decodes; the
+# module web application switches tables for about a hundred other codes.
+DEFAULT_CUSTOM_CODE = 65535
+
+
+def _positive(payload: Mapping[str, object], key: str) -> float | None:
+    value = payload.get(key)
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
+
+
+def with_module_scales(profile: Profile, payload: Mapping[str, object]) -> Profile:
+    """Apply the scales some firmwares send along with the values.
+
+    Firmware 0.79 answers with ``tempDiv`` (room temperature), ``setTempDiv``
+    (set point) and ``numPower`` (highest power level), as the module web
+    application reads them (reported by notarobot63/thermorossi-ha). Firmware
+    0.42 sends none: the profile's own scales apply.
+    """
+    temp_div = _positive(payload, "tempDiv")
+    set_temp_div = _positive(payload, "setTempDiv")
+    num_power = _positive(payload, "numPower")
+    if temp_div is None and set_temp_div is None and num_power is None:
+        return profile
+    replaced: dict[Register, Register] = {}
+    room = next(
+        (reg for reg in profile.state_registers if reg.name == "air_temperature"),
+        None,
+    )
+    if temp_div is not None and room is not None:
+        replaced[room] = dataclasses.replace(room, scale=temp_div)
+    if set_temp_div is not None:
+        reg = profile.target_temperature
+        replaced[reg] = dataclasses.replace(reg, scale=set_temp_div)
+    if num_power is not None:
+        reg = profile.power_level
+        replaced[reg] = dataclasses.replace(reg, maximum=max(1, int(num_power)))
+
+    def swap(reg: Register) -> Register:
+        return replaced.get(reg, reg)
+
+    return dataclasses.replace(
+        profile,
+        target_temperature=swap(profile.target_temperature),
+        power_level=swap(profile.power_level),
+        state_registers=tuple(swap(reg) for reg in profile.state_registers),
+    )
+
+
 def _int_or_none(values: Mapping[str, Value], name: str) -> int | None:
     value = values.get(name)
     return None if value is None else int(value)
@@ -118,7 +169,15 @@ class ParamsDialect:
                 model,
                 PARAMS_MODEL1.name,
             )
-        return PARAMS_MODEL1
+        custom = payload.get("custom")
+        if custom not in (None, DEFAULT_CUSTOM_CODE):
+            _LOGGER.warning(
+                "Module customisation code %r: statuses and alarms are decoded"
+                " with the tables of code %d, and may be named wrongly",
+                custom,
+                DEFAULT_CUSTOM_CODE,
+            )
+        return with_module_scales(PARAMS_MODEL1, payload)
 
     def parse_registers(
         self, payload: Mapping[str, object], category: int

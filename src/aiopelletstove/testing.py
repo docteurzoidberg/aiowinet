@@ -287,6 +287,9 @@ class FakeParamsStove(FakeStove):
 
     def __init__(self, frames: dict[int, list[list[int]]] | None = None):
         super().__init__(PARAMS_FRAMES if frames is None else frames)
+        # Extra fields of every register answer, such as the scales firmware
+        # 0.79 sends ({"tempDiv": 0.5, "setTempDiv": 0.5, "numPower": 5}).
+        self.answer_fields: dict[str, Any] = {}
 
     def _rows(self, reg_id: int) -> list[list[int]]:
         return [
@@ -314,6 +317,7 @@ class FakeParamsStove(FakeStove):
             "authLevel": 0,
             "model": 1,
             "name": "NO NAME",
+            **self.answer_fields,
         }
 
     def _write(self, data: dict[str, str]) -> None:
