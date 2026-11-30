@@ -2,7 +2,8 @@ import json
 from pathlib import Path
 
 import pytest
-from aioresponses import aioresponses
+
+from .stove_server import StoveServer
 
 
 @pytest.fixture
@@ -17,5 +18,17 @@ def frames():
 
 @pytest.fixture
 def http():
+    # Imported here: aioresponses does not support aiohttp 3.14 yet
+    # (pnuckowski/aioresponses#289), and the real-server tests must run without it.
+    from aioresponses import aioresponses
+
     with aioresponses() as mocked:
         yield mocked
+
+
+@pytest.fixture
+async def stove_server(frames):
+    server = StoveServer.from_frames(frames)
+    await server.start()
+    yield server
+    await server.stop()
