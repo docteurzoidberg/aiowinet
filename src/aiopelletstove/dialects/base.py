@@ -21,6 +21,8 @@ class Dialect(Protocol):
     target_temperature: Register
     power_level: Register
     room_fan: Register | None
+    # Request that clears an alarm (the stove then shuts down), if known.
+    alarm_clear_request: Mapping[str, str] | None
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         """Tell whether a get-registers answer is in this dialect."""

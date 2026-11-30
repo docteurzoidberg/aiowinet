@@ -13,7 +13,7 @@ an error rather than guessed. See WINET-API.md for the protocol reference.
 from collections.abc import Mapping
 
 from .._register import Register, Value
-from ..const import API_KEY_SET_REGISTER
+from ..const import API_KEY_SET_REGISTER, API_KEY_TOGGLE_POWER
 from ..exceptions import PelletStoveResponseError
 from ..models import ALARM_STATES, PowerState, StoveAlarm, StoveState
 from .base import RegisterKey
@@ -79,6 +79,9 @@ class ParamsDialect:
     target_temperature = TARGET_TEMPERATURE
     power_level = POWER_LEVEL
     room_fan: Register | None = ROOM_FAN
+    # The power toggle: in alarm it clears the alarm and starts the final
+    # cleaning, as the stove's panel and the module web application do.
+    alarm_clear_request: Mapping[str, str] | None = {"key": API_KEY_TOGGLE_POWER}
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("params"), list)

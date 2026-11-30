@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from types import TracebackType
 from typing import Literal, Self
 
@@ -27,6 +28,7 @@ from .exceptions import (
     PelletStoveValueError,
 )
 from .models import (
+    ALARM_STATES,
     TOGGLE_BLOCKED_STATES,
     FanRegulation,
     PowerCommandOutcome,
@@ -52,6 +54,17 @@ _CONFIRMS_ON = frozenset(
     }
 )
 _CONFIRMS_OFF = frozenset({PowerState.FINAL_CLEANING, PowerState.OFF})
+
+
+@dataclass(frozen=True, slots=True)
+class _PendingPower:
+    """A power command sent to the stove and not confirmed by a read yet."""
+
+    on: bool
+    since: float
+    confirms: frozenset[PowerState]
+
+
 DEFAULT_POWER_GUARD = 900.0
 
 
@@ -108,7 +121,7 @@ class PelletStove:
         if not power_guard > 0:
             raise PelletStoveValueError("power_guard must be positive")
         self._power_guard = power_guard
-        self._pending_power: tuple[bool, float] | None = None
+        self._pending_power: _PendingPower | None = None
         self._request_lock = asyncio.Lock()
         self._next_request_at = float("-inf")
 
@@ -214,14 +227,13 @@ class PelletStove:
     def _observe_power_state(self, state: PowerState) -> None:
         if self._pending_power is None:
             return
-        on, _ = self._pending_power
-        if state.is_alarm or state in (_CONFIRMS_ON if on else _CONFIRMS_OFF):
+        if state in self._pending_power.confirms:
             self._pending_power = None
 
     @property
     def pending_power(self) -> bool | None:
         """Requested state of a power command the stove has not confirmed yet."""
-        return None if self._pending_power is None else self._pending_power[0]
+        return None if self._pending_power is None else self._pending_power.on
 
     def clear_pending_power(self) -> None:
         """Forget an unconfirmed power command; check the stove first."""
@@ -315,36 +327,94 @@ class PelletStove:
         Other errors mean no toggle was sent.
         """
         async with self._request_lock:
-            dialect, fetched = await self._dialect_unlocked()
-            reg = dialect.power_state
-            raw = fetched.get(reg.category)
-            if raw is None:
-                raw = await self._fetch_category_unlocked(reg.category)
-            state = PowerState(int(self._decode_register(reg, raw)))
-            now = asyncio.get_running_loop().time()
-            if self._pending_power is not None:
-                if now - self._pending_power[1] < self._power_guard:
-                    return PowerCommandOutcome(PowerResult.PENDING, state)
-                _LOGGER.warning(
-                    "Power command still unconfirmed after %.0f s; guard released",
-                    self._power_guard,
-                )
-                self._pending_power = None
+            dialect, state = await self._read_power_state_unlocked()
+            if (pending := self._pending_outcome(state)) is not None:
+                return pending
             if not state.is_known or state in TOGGLE_BLOCKED_STATES:
                 return PowerCommandOutcome(PowerResult.BLOCKED, state)
             if state.is_on == on:
                 return PowerCommandOutcome(PowerResult.UNCHANGED, state)
-            self._pending_power = (on, now)
-            try:
-                await self._toggle_unlocked()
-            except PelletStoveRejectedError:
-                self._pending_power = None
-                raise
-            except (PelletStoveConnectionError, PelletStoveResponseError) as err:
-                raise PelletStovePowerOutcomeUnknownError(
-                    "Power toggle sent without a readable acknowledgement"
-                ) from err
+            confirms = (_CONFIRMS_ON if on else _CONFIRMS_OFF) | ALARM_STATES
+            await self._send_power_command_unlocked(
+                _PendingPower(on, self._now(), confirms),
+                {"key": API_KEY_TOGGLE_POWER},
+            )
             return PowerCommandOutcome(PowerResult.TOGGLED, state)
+
+    async def async_clear_alarm(self) -> PowerCommandOutcome:
+        """Clear an alarm the way the stove's own panel does: by turning it off.
+
+        In alarm (``PowerState.is_alarm``) the stove is neither on nor off: it
+        stopped burning and waits for the user. The only way out is to turn it
+        off, which clears the alarm and starts the final cleaning; the stove
+        then goes to off and can be lit again. ``async_set_power`` keeps
+        refusing alarm states (``blocked``), so that nothing is turned off by
+        mistake; this method states the intent explicitly and sends nothing
+        unless the status read under the request lock is an alarm.
+
+        Returns ``toggled`` when the command was sent, ``blocked`` outside alarm
+        states, and ``pending`` while a previous power command is unconfirmed.
+        The command stays pending until the stove reports final cleaning or
+        off, like a shutdown. Raises ``PelletStoveUnsupportedError`` when the
+        stove's dialect has no known way to clear an alarm, and the errors of
+        ``async_set_power`` otherwise.
+        """
+        async with self._request_lock:
+            dialect, state = await self._read_power_state_unlocked()
+            request = dialect.alarm_clear_request
+            if request is None:
+                raise PelletStoveUnsupportedError(
+                    f"Clearing an alarm is not known in the {dialect.name} dialect"
+                )
+            if (pending := self._pending_outcome(state)) is not None:
+                return pending
+            if not state.is_alarm:
+                return PowerCommandOutcome(PowerResult.BLOCKED, state)
+            await self._send_power_command_unlocked(
+                _PendingPower(False, self._now(), _CONFIRMS_OFF), dict(request)
+            )
+            return PowerCommandOutcome(PowerResult.TOGGLED, state)
+
+    @staticmethod
+    def _now() -> float:
+        return asyncio.get_running_loop().time()
+
+    async def _read_power_state_unlocked(self) -> tuple[Dialect, PowerState]:
+        dialect, fetched = await self._dialect_unlocked()
+        reg = dialect.power_state
+        raw = fetched.get(reg.category)
+        if raw is None:
+            raw = await self._fetch_category_unlocked(reg.category)
+        return dialect, PowerState(int(self._decode_register(reg, raw)))
+
+    def _pending_outcome(self, state: PowerState) -> PowerCommandOutcome | None:
+        """``pending`` while an unconfirmed command is guarded, else None."""
+        if self._pending_power is None:
+            return None
+        if self._now() - self._pending_power.since < self._power_guard:
+            return PowerCommandOutcome(PowerResult.PENDING, state)
+        _LOGGER.warning(
+            "Power command still unconfirmed after %.0f s; guard released",
+            self._power_guard,
+        )
+        self._pending_power = None
+        return None
+
+    async def _send_power_command_unlocked(
+        self, pending: _PendingPower, request: dict[str, str]
+    ) -> None:
+        self._pending_power = pending
+        try:
+            response = await self._post_unlocked("/ajax/get-registers", request)
+            if response.get("result") is not True:
+                raise PelletStoveResponseError("Power command was not acknowledged")
+        except PelletStoveRejectedError:
+            self._pending_power = None
+            raise
+        except (PelletStoveConnectionError, PelletStoveResponseError) as err:
+            raise PelletStovePowerOutcomeUnknownError(
+                "Power command sent without a readable acknowledgement"
+            ) from err
 
     async def async_set_fan_regulation(
         self,

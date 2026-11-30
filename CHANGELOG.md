@@ -18,6 +18,18 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
   Fontica 8 with module firmware 0.42; request bodies are identical to the module's
   own web application. The status category is read last. An answer for
   another category than the one asked for is rejected.
+- `async_clear_alarm()`. In alarm the stove is neither on nor off: it stopped
+  burning and waits for the user, and the only way out is to turn it off,
+  which clears the alarm and starts the final cleaning; the stove then goes to
+  off and can be lit again. Version 1 refuses every power command in alarm, so
+  a user had to walk to the stove. Allowing `async_set_power(False)` in alarm
+  would blur two intents, "stop heating" and "acknowledge this alarm", so a
+  dedicated method keeps `async_set_power` unchanged (still `blocked` in
+  alarm), makes the intent explicit, sends nothing unless the status read under
+  the request lock is an alarm, and lets each dialect use its own mechanism:
+  the power toggle in the `params` dialect, verified on an Invicta Fontica 8
+  with module firmware 0.42. The mechanism of the `ram_eep` dialect is not
+  established yet: it raises `PelletStoveUnsupportedError` for now.
 - `async_set_target_temperature`, `async_set_power_level` and
   `async_set_room_fan`, which use the registers of the stove's dialect.
 - Dialect detection: the answer format is recognised on the first read, and

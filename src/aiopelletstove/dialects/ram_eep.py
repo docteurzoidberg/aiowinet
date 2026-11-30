@@ -85,6 +85,8 @@ class RamEepDialect:
     target_temperature = TARGET_TEMPERATURE
     power_level = POWER_LEVEL
     room_fan: Register | None = None
+    # Not established for this dialect yet (the toggle, or key=025?).
+    alarm_clear_request: Mapping[str, str] | None = None
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("ram"), list) or isinstance(

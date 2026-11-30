@@ -64,6 +64,7 @@ class _ToyDialect:
     target_temperature = r.Register("target_temperature", "ram", 1)
     power_level = r.Register("power_level", "ram", 2)
     room_fan = None
+    alarm_clear_request = None
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("toy"), list)
