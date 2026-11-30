@@ -57,6 +57,7 @@ print(f"Power state: {state.power_state.label}")
 | `pending_power`, `clear_pending_power()` | The requested state of an unconfirmed power command (`True`, `False` or `None`), and a way to forget it after checking the stove. |
 | `async_toggle_power()` | Send the raw toggle command, bypassing every guard. Prefer `async_set_power` when you know the desired state. |
 | `async_set_fan_regulation(channel, value)` | Set `fan2` or `fan3` to `off`, `1`–`5`, or `auto` while preserving the other channel. RAM/EEPROM dialect only. |
+| `async_get_module_info()` | Read the Wi-Fi module's own status (`/ajax/get-status`) into a `ModuleInfo`: firmware version, whether a firmware update is available, Wi-Fi level (0–4) and RSSI. A separate request, never mixed with register reads. Network details of the answer (addresses, network name) are not kept. |
 | `async_close()` | Close the client-owned session. The async context manager also closes it. |
 
 Register definitions and encoding helpers live in

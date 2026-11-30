@@ -16,6 +16,7 @@ from .const import (
     API_KEY_GET_REGISTERS,
     API_KEY_SET_REGISTER,
     API_KEY_TOGGLE_POWER,
+    PATH_GET_STATUS,
 )
 from .dialects import DIALECTS, PLANNED_DIALECTS, Dialect, RegisterKey
 from .exceptions import (
@@ -31,6 +32,7 @@ from .models import (
     ALARM_STATES,
     TOGGLE_BLOCKED_STATES,
     FanRegulation,
+    ModuleInfo,
     PowerCommandOutcome,
     PowerResult,
     PowerState,
@@ -473,6 +475,27 @@ class PelletStove:
             await self._write_dialect_register(
                 lambda d: d.room_fan, "Room fan", percent
             )
+        )
+
+    async def async_get_module_info(self) -> ModuleInfo:
+        """Read the status of the Wi-Fi module: firmware, update, Wi-Fi level.
+
+        A separate request from the register reads, so that a slow or missing
+        answer never delays the stove state. Unknown or malformed fields are
+        ``None``.
+        """
+        async with self._request_lock:
+            payload = await self._post_unlocked(PATH_GET_STATUS, {})
+
+        version = payload.get("fwVer")
+        update = payload.get("fwUpdate")
+        signal = payload.get("signal")
+        rssi = payload.get("rssi")
+        return ModuleInfo(
+            firmware_version=version if isinstance(version, str) else None,
+            firmware_update=update if isinstance(update, bool) else None,
+            signal=signal if type(signal) is int and 0 <= signal <= 4 else None,
+            rssi=rssi if type(rssi) is int else None,
         )
 
     def _require_ram_eep(self) -> None:

@@ -25,6 +25,20 @@ class StoveServer:
     status: int = 200
     body: str | None = None
     delay: float = 0.0
+    # Synthetic /ajax/get-status answer; addresses and network name are fake.
+    module_status: dict[str, Any] = field(
+        default_factory=lambda: {
+            "status": 5,
+            "fwUpdate": False,
+            "apConnected": 0,
+            "currentIp": "192.0.2.10",
+            "network": "example-network",
+            "signal": 4,
+            "rssi": -52,
+            "fwVer": "0.42",
+            "boot": 2,
+        }
+    )
     in_flight: int = 0
     peak: int = 0
     port: int = 0
@@ -70,6 +84,8 @@ class StoveServer:
                 return web.Response(status=self.status)
             if self.body is not None:
                 return web.Response(text=self.body, content_type="application/json")
+            if request.path == "/ajax/get-status":
+                return web.json_response(self.module_status)
             return web.Response(
                 text=self._answer(data), content_type="application/json"
             )
@@ -90,6 +106,7 @@ class StoveServer:
         app = web.Application()
         app.router.add_post("/ajax/get-registers", self._handle)
         app.router.add_post("/ajax/set-register", self._handle)
+        app.router.add_post("/ajax/get-status", self._handle)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
         site = web.TCPSite(self._runner, "127.0.0.1", 0)

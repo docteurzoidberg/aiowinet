@@ -145,3 +145,17 @@ class StoveState:
     alarms: frozenset[StoveAlarm] | None = None
     # Room fan setting in percent, for dialects that have one.
     room_fan: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ModuleInfo:
+    """Status of the Wi-Fi module itself, from ``/ajax/get-status``.
+
+    Only fields that identify no network or person are kept: the answer also
+    holds IP addresses and the Wi-Fi network name.
+    """
+
+    firmware_version: str | None
+    firmware_update: bool | None
+    signal: int | None
+    rssi: int | None
