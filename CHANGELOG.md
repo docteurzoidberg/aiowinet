@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `aiopelletstove.dialects`: the answer format of the module ("dialect") is now
+  a separate layer. The current RAM/EEPROM register map moves to
+  `aiopelletstove.dialects.ram_eep`; `aiopelletstove.registers` still exports
+  every name it exported before, so existing imports keep working. This
+  prepares support for the other formats spoken by WiNET modules.
+- `Register.raw_check`, an optional check on the raw value to write, used by
+  the packed fan regulation register.
+
 ### Changed
 
 - An HTTP error status (4xx or 5xx) now raises `PelletStoveResponseError`

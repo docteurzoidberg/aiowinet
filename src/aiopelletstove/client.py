@@ -16,6 +16,7 @@ from .const import (
     API_KEY_SET_REGISTER,
     API_KEY_TOGGLE_POWER,
 )
+from .dialects import RAM_EEP, Dialect, RegisterKey
 from .exceptions import (
     PelletStoveConnectionError,
     PelletStovePowerOutcomeUnknownError,
@@ -81,6 +82,7 @@ class PelletStove:
         self._session = session
         self._owns_session = session is None
         self._timeout = aiohttp.ClientTimeout(total=timeout)
+        self._dialect: Dialect = RAM_EEP
         self._request_lock = asyncio.Lock()
         self._next_request_at = float("-inf")
 
@@ -139,9 +141,7 @@ class PelletStove:
             raise PelletStoveRejectedError("Stove rejected the request")
         return payload
 
-    async def _fetch_category_unlocked(
-        self, category: int
-    ) -> dict[tuple[r.Memory, int], int]:
+    async def _fetch_category_unlocked(self, category: int) -> dict[RegisterKey, int]:
         payload = await self._post_unlocked(
             "/ajax/get-registers",
             {
@@ -149,27 +149,10 @@ class PelletStove:
                 "category": str(category),
             },
         )
-        result: dict[tuple[r.Memory, int], int] = {}
-        for memory in ("ram", "eep"):
-            rows = payload.get(memory, [])
-            if not isinstance(rows, list):
-                raise PelletStoveResponseError("Invalid register array")
-            for row in rows:
-                if (
-                    not isinstance(row, list)
-                    or len(row) < 3
-                    or type(row[1]) is not int
-                    or type(row[2]) is not int
-                ):
-                    raise PelletStoveResponseError("Invalid register row")
-                mem: r.Memory = "ram" if memory == "ram" else "eep"
-                result[(mem, row[1])] = row[2]
-        return result
+        return self._dialect.parse_registers(payload)
 
     @staticmethod
-    def _decode_register(
-        reg: r.Register, raw: dict[tuple[r.Memory, int], int]
-    ) -> r.Value:
+    def _decode_register(reg: r.Register, raw: dict[RegisterKey, int]) -> r.Value:
         try:
             value = raw[(reg.memory, reg.reg_id)]
             if reg.high_byte_reg_id is not None:
@@ -198,13 +181,7 @@ class PelletStove:
     async def _write_unlocked(self, reg: r.Register, value: r.Value) -> r.Value:
         raw = r.encode(reg, value)
         response = await self._post_unlocked(
-            "/ajax/set-register",
-            {
-                "key": API_KEY_SET_REGISTER,
-                "memory": "0" if reg.memory == "ram" else "1",
-                "regId": str(reg.reg_id),
-                "value": str(raw),
-            },
+            "/ajax/set-register", self._dialect.write_request(reg, raw)
         )
         if response.get("result") is not True:
             raise PelletStoveResponseError("Write was not acknowledged")
@@ -243,7 +220,9 @@ class PelletStove:
         Other errors mean no toggle was sent.
         """
         async with self._request_lock:
-            state = PowerState(int(await self._read_unlocked(r.POWER_STATE)))
+            state = PowerState(
+                int(await self._read_unlocked(self._dialect.power_state))
+            )
             if not state.is_known or state in TOGGLE_BLOCKED_STATES:
                 return PowerCommandOutcome(PowerResult.BLOCKED, state)
             if state.is_on == on:
@@ -280,30 +259,7 @@ class PelletStove:
 
     async def async_get_state(self, *, include_diagnostics: bool = True) -> StoveState:
         """Fetch common/preferences and optionally the slow diagnostic counters."""
-        regs: tuple[r.Register, ...] = r.COMMON_REGISTERS + r.PREFERENCE_REGISTERS
-        if include_diagnostics:
-            regs += r.DIAGNOSTIC_REGISTERS
-        values = await self.async_read_many(regs)
-        power_state = PowerState(int(values["power_state"]))
-        fan2, fan3 = r.unpack_fans(int(values["fan_regulation"]))
-        off = power_state == PowerState.OFF or not power_state.is_known
-        return StoveState(
-            air_temperature=float(values["air_temperature"]),
-            flue_temperature=0 if off else int(values["flue_temperature"]),
-            power_state=power_state,
-            current_power=0 if off else int(values["current_power"]),
-            fan_speed=0 if off else int(values["fan_speed"]),
-            target_temperature=int(values["target_temperature"]),
-            power_level=int(values["power_level"]),
-            standby_mode=bool(values["standby_mode"]),
-            buzzer=bool(values["buzzer"]),
-            enable_fan=bool(values["enable_fan"]),
-            fan2_regulation=fan2,
-            fan3_regulation=fan3,
-            last_alarm=int(values["last_alarm"]) if include_diagnostics else None,
-            total_hours=int(values["total_hours"]) if include_diagnostics else None,
-            partial_hours=int(values["partial_hours"]) if include_diagnostics else None,
-            ignition_count=int(values["ignition_count"])
-            if include_diagnostics
-            else None,
+        values = await self.async_read_many(
+            self._dialect.state_registers(include_diagnostics)
         )
+        return self._dialect.build_state(values, include_diagnostics)
