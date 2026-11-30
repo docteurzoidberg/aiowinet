@@ -116,7 +116,10 @@ class PelletStove:
                 data=data,
                 timeout=self._timeout,
             ) as response:
-                response.raise_for_status()
+                if response.status >= 400:
+                    raise PelletStoveResponseError(
+                        f"Stove answered HTTP {response.status}"
+                    )
                 try:
                     payload = _parse_json(await response.text())
                 except (ValueError, UnicodeError) as err:

@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- An HTTP error status (4xx or 5xx) now raises `PelletStoveResponseError`
+  instead of `PelletStoveConnectionError`, with the status in the message. The
+  stove was reached and answered; only transport failures and timeouts remain
+  connection errors. Callers that retry on connection errors no longer retry a
+  request the stove refused. A power toggle answered with an HTTP error still
+  raises `PelletStovePowerOutcomeUnknownError`.
+
 ### Fixed
 
 - Accept a response whose JSON body is followed by stray data. Some WiNET

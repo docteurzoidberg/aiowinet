@@ -306,11 +306,13 @@ async def test_concurrent_power_commands_serialise_when_readback_is_immediate(ht
     assert toggles == 1
 
 
-async def test_http_status_failure(http):
-    http.post(URL, status=503)
+@pytest.mark.parametrize("status", [404, 500, 503])
+async def test_http_status_failure_is_a_response_error(http, status):
+    http.post(URL, status=status)
     async with PelletStove("stove.example") as stove:
-        with pytest.raises(PelletStoveConnectionError):
+        with pytest.raises(PelletStoveResponseError, match=str(status)) as err:
             await stove.async_read(r.POWER_STATE)
+    assert not isinstance(err.value, PelletStoveConnectionError)
 
 
 @pytest.mark.parametrize("raw", [-1, 10, 42])
@@ -384,6 +386,7 @@ async def test_fan_write_rejects_unknown_other_channel(http, which, raw):
         {"exception": aiohttp.ClientConnectionError()},
         {"body": "not json"},
         {"payload": {"ok": 1}},
+        {"status": 503},
     ],
 )
 async def test_lost_toggle_acknowledgement_is_unknown_outcome(http, toggle_reply):

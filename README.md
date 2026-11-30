@@ -70,8 +70,8 @@ other channel.
 | Error | Meaning |
 | --- | --- |
 | `PelletStoveError` | Base class for client and protocol errors |
-| `PelletStoveConnectionError` | HTTP transport failure or timeout |
-| `PelletStoveResponseError` | Malformed, incomplete, or rejected response |
+| `PelletStoveConnectionError` | Transport failure or timeout: the stove could not be reached |
+| `PelletStoveResponseError` | HTTP error status, or malformed, incomplete, or rejected response |
 | `PelletStoveRejectedError` | Explicit rejection by the stove; a `PelletStoveResponseError` |
 | `PelletStovePowerOutcomeUnknownError` | A power toggle was sent but its acknowledgement was lost or unreadable |
 | `PelletStoveReadOnlyError` | Attempted write to a read-only register |
