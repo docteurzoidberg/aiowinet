@@ -29,11 +29,19 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
   numbering need no change in the client. A start is now also confirmed by
   ashpan cleaning (activity "on"), not only by the lighting and running
   statuses.
-- Documentation of the formats not implemented yet, with what other projects
-  report about them: `aiopelletstove.dialects.registers` (Thermorossi stoves;
-  recognised, and named in `PelletStoveUnsupportedDialectError`) and
-  `aiopelletstove.dialects.rest_api` (the local REST `/api` of some firmwares,
-  a separate transport).
+- The `registers` dialect and the `thermorossi` profile, **experimental**:
+  Thermorossi boards, from the register map of notarobot63/thermorossi-ha
+  (MIT). Reads the status (`ThermorossiStatus`, its own 0-9 table), set point,
+  room temperature (`None` without a room probe), power level, fan level, flue
+  temperature, low pellets and 17 alarms over registers 8 and 9. Power
+  commands are refused (`PelletStoveUnsupportedError`) until they are written
+  for these boards, which switch on and off with absolute writes, not a toggle.
+  `FakeRegistersStove` in `aiopelletstove.testing`.
+- `StoveState.fan_level` and `StoveState.low_pellets`; `StoveAlarm` gains the
+  Thermorossi alarms and `UNKNOWN`, reported for a set bit a profile does not
+  name.
+- `aiopelletstove.dialects.rest_api` documents the local REST `/api` of some
+  firmwares (a separate transport, not served by firmware 0.42).
 - `aiopelletstove.testing`: fake RAM/EEPROM and `params` modules served over
   real HTTP, for tests of the library and of the applications that use it.
   They record requests and reproduce quirks of real modules: stray data after
@@ -90,6 +98,8 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
   do not have them. The RAM/EEPROM dialect always sets them.
 - A client that does not know its dialect yet reads category 2 before its
   first write, to recognise it.
+- **Breaking:** `StoveState.air_temperature` may be `None`, for stoves
+  without a room probe.
 - **Breaking:** `StoveState.power_state` and `PowerCommandOutcome.state` are
   typed `StoveStatus`, the base of every status table; with the existing
   profiles they are still `PowerState` members. Dialect objects no longer carry

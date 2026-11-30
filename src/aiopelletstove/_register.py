@@ -12,7 +12,7 @@ from .exceptions import (
 )
 
 Value = int | float | bool
-Memory = Literal["ram", "eep", "param"]
+Memory = Literal["ram", "eep", "param", "register"]
 
 
 @dataclass(frozen=True)
@@ -28,11 +28,15 @@ class Register:
     scale: float = 1.0
     offset: int = 0
     high_byte_reg_id: int | None = None
+    # Bits of the raw value that hold this register's value (read-only use).
+    mask: int | None = None
     # Extra check on the raw value to write, for packed registers.
     raw_check: Callable[[int], bool] | None = field(default=None, compare=False)
 
 
 def decode(reg: Register, raw: int) -> Value:
+    if reg.mask is not None:
+        raw &= reg.mask
     if reg.fmt is bool:
         return bool(raw)
     value = raw * reg.scale + reg.offset

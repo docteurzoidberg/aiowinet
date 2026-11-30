@@ -45,7 +45,7 @@ async def test_another_module_model_is_read_with_a_warning(params_server, caplog
 
 
 def test_profiles_by_name():
-    assert set(PROFILES) == {"params_model1", "ram_eep_micronova"}
+    assert set(PROFILES) == {"params_model1", "ram_eep_micronova", "thermorossi"}
     for name, profile in PROFILES.items():
         assert profile.name == name
         assert profile.source

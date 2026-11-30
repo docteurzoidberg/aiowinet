@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from ._register import Register
+from .const import API_KEY_TOGGLE_POWER
 from .models import StoveAlarm, StoveStatus
 
 
@@ -36,6 +37,12 @@ class Profile:
     # Register holding alarm bits, and the alarm of each bit, lowest first.
     alarm_bits: Register | None = None
     alarm_names: tuple[StoveAlarm, ...] = ()
+    # Alarm bits mean something in every status (otherwise only in alarms).
+    alarms_in_every_status: bool = False
+    # The power toggle request, or None when the board has no toggle.
+    power_toggle_request: Mapping[str, str] | None = field(
+        default_factory=lambda: {"key": API_KEY_TOGGLE_POWER}, compare=False
+    )
     # Request that clears an alarm (the stove then shuts down), if known.
     alarm_clear_request: Mapping[str, str] | None = field(default=None, compare=False)
     # Where the map comes from, and on which hardware it was verified, if any.
@@ -49,8 +56,11 @@ class Profile:
 
     def decode_alarms(self, status: StoveStatus, bits: int) -> frozenset[StoveAlarm]:
         """Alarms set in the alarm register; it means nothing outside alarms."""
-        if not status.is_alarm:
+        if not (status.is_alarm or self.alarms_in_every_status):
             return frozenset()
+        names = self.alarm_names
         return frozenset(
-            name for bit, name in enumerate(self.alarm_names) if bits & (1 << bit)
+            names[bit] if bit < len(names) else StoveAlarm.UNKNOWN
+            for bit in range(bits.bit_length())
+            if bits & (1 << bit)
         )

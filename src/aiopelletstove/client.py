@@ -311,9 +311,18 @@ class PelletStove:
         async with self._request_lock:
             return await self._write_unlocked(reg, value)
 
+    def _toggle_request(self, profile: Profile | None) -> dict[str, str]:
+        if profile is None:
+            return {"key": API_KEY_TOGGLE_POWER}
+        if profile.power_toggle_request is None:
+            raise PelletStoveUnsupportedError(
+                f"The {profile.name} profile has no power toggle"
+            )
+        return dict(profile.power_toggle_request)
+
     async def _toggle_unlocked(self) -> bool:
         response = await self._post_unlocked(
-            "/ajax/get-registers", {"key": API_KEY_TOGGLE_POWER}
+            "/ajax/get-registers", self._toggle_request(self._profile)
         )
         if response.get("result") is not True:
             raise PelletStoveResponseError("Toggle was not acknowledged")
@@ -348,7 +357,8 @@ class PelletStove:
         Other errors mean no toggle was sent.
         """
         async with self._request_lock:
-            _, state = await self._read_power_state_unlocked()
+            profile, state = await self._read_power_state_unlocked()
+            request = self._toggle_request(profile)
             if (pending := self._pending_outcome(state)) is not None:
                 return pending
             if state.activity in BLOCKED_ACTIVITIES:
@@ -357,8 +367,7 @@ class PelletStove:
                 return PowerCommandOutcome(PowerResult.UNCHANGED, state)
             confirms = (_CONFIRMS_ON if on else _CONFIRMS_OFF) | {Activity.ALARM}
             await self._send_power_command_unlocked(
-                _PendingPower(on, self._now(), confirms),
-                {"key": API_KEY_TOGGLE_POWER},
+                _PendingPower(on, self._now(), confirms), request
             )
             return PowerCommandOutcome(PowerResult.TOGGLED, state)
 

@@ -31,14 +31,6 @@ async def test_detection_read_is_reused_by_get_state(stove_server):
     assert [req["category"] for req in stove_server.requests] == ["2", "11", "5"]
 
 
-async def test_known_unsupported_dialect_is_named(stove_server):
-    stove_server.body = '{"registers": [[1, 0]]}'
-    async with PelletStove(stove_server.host) as stove:
-        with pytest.raises(PelletStoveUnsupportedDialectError, match="registers"):
-            await stove.async_get_state()
-        assert stove.dialect is None
-
-
 async def test_unknown_answer_format(stove_server):
     stove_server.body = '{"something": 1}'
     async with PelletStove(stove_server.host) as stove:
@@ -46,13 +38,13 @@ async def test_unknown_answer_format(stove_server):
             await stove.async_read(r.POWER_STATE)
 
 
-@pytest.mark.parametrize("name", ["registers", "nonsense"])
+@pytest.mark.parametrize("name", ["rest_api", "nonsense"])
 def test_only_implemented_dialects_can_be_forced(name):
     with pytest.raises(PelletStoveValueError):
         PelletStove("stove.example", dialect=name)
 
 
-@pytest.mark.parametrize("name", ["ram_eep", "params"])
+@pytest.mark.parametrize("name", ["ram_eep", "params", "registers"])
 def test_forced_dialect_is_known_before_any_read(name):
     assert PelletStove("stove.example", dialect=name).dialect == name
 

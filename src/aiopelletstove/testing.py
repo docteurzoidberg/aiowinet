@@ -47,6 +47,26 @@ PARAMS_FRAMES: dict[int, list[list[int]]] = {
     11: [[52, 1], [53, 0], [54, 8], [55, 10], [56, 1], [57, 1], [58, 1], [242, 0]],
 }
 
+# Synthetic Thermorossi registers ([index, value]): working (3, with the
+# automatic-mode bit 2048 set), set point 21 C, room 20.5 C, power 3, fan 4,
+# flue 120 C, pellets OK, no alarm. Category 2 is the (empty) weekly schedule.
+REGISTERS_FRAMES: dict[int, list[list[int]]] = {
+    1: [
+        [6, 2051],
+        [7, 0],
+        [8, 0],
+        [9, 0],
+        [10, 0],
+        [12, 3],
+        [13, 4],
+        [15, 156],
+        [16, 154],
+        [21, 120],
+        [22, 2 * 2048 + 14 * 64 + 30],
+    ],
+    2: [[reg, 0] for reg in range(24, 66)],
+}
+
 # Synthetic RAM/EEPROM rows: [memory (0 ram, 1 eep), address, value, category].
 RAM_EEP_FRAMES: dict[int, dict[str, list[list[int]]]] = {
     2: {
@@ -295,6 +315,42 @@ class FakeParamsStove(FakeStove):
             "model": 1,
             "name": "NO NAME",
         }
+
+    def _write(self, data: dict[str, str]) -> None:
+        self.set_register(int(data["regId"]), int(data["value"]))
+
+
+class FakeRegistersStove(FakeStove):
+    """A module answering in the "registers" dialect (Thermorossi boards).
+
+    The register map comes from other projects, not from a real stove seen
+    through this library: see ``aiopelletstove.dialects.registers``.
+    """
+
+    def __init__(self, frames: dict[int, list[list[int]]] | None = None):
+        super().__init__(REGISTERS_FRAMES if frames is None else frames)
+
+    def _rows(self, reg_id: int) -> list[list[int]]:
+        return [
+            row for rows in self.frames.values() for row in rows if row[0] == reg_id
+        ]
+
+    @property
+    def power_state(self) -> int:
+        """Status code (low byte of register 6); the high bits are kept."""
+        return self._rows(6)[0][1] & 0xFF
+
+    @power_state.setter
+    def power_state(self, value: int) -> None:
+        for row in self._rows(6):
+            row[1] = (row[1] & ~0xFF) | value
+
+    def set_register(self, reg_id: int, value: int, memory: str = "register") -> None:
+        for row in self._rows(reg_id):
+            row[1] = value
+
+    def _registers_answer(self, frames: Any, category: int) -> dict[str, Any]:
+        return {"registers": frames.get(category, [])}
 
     def _write(self, data: dict[str, str]) -> None:
         self.set_register(int(data["regId"]), int(data["value"]))

@@ -132,7 +132,7 @@ class PowerCommandOutcome:
 
 
 class StoveAlarm(StrEnum):
-    """Alarms reported as bits by the "params" dialect (register 3)."""
+    """Alarms reported as bits; each profile says which bit means which."""
 
     SMOKE_PROBE_FAILURE = "smoke_probe_failure"
     SMOKE_OVERTEMPERATURE = "smoke_overtemperature"
@@ -142,6 +142,22 @@ class StoveAlarm(StrEnum):
     LACK_OF_PRESSURE = "lack_of_pressure"
     THERMAL_SAFETY = "thermal_safety"
     OPEN_PELLET_COMPARTMENT = "open_pellet_compartment"
+    # Reported by Thermorossi boards.
+    FLUE_BLOCKED = "flue_blocked"
+    MAX_TEMPERATURE = "max_temperature"
+    EXTRACTOR_SPEED = "extractor_speed"
+    SEISMIC = "seismic"
+    PROBE_S1_FAILURE = "probe_s1_failure"
+    PROBE_S2_FAILURE = "probe_s2_failure"
+    PROBE_ACS_FAILURE = "probe_acs_failure"
+    PROBE_STA_FAILURE = "probe_sta_failure"
+    CLEANING_MOTOR = "cleaning_motor"
+    ASH_DRAWER_FULL = "ash_drawer_full"
+    ASH_DRAWER_MISSING = "ash_drawer_missing"
+    DISPLAY_TIMEOUT = "display_timeout"
+    PROBE_STG_FAILURE = "probe_stg_failure"
+    # A bit the profile does not name.
+    UNKNOWN = "unknown"
 
 
 class FanRegulation(StrEnum):
@@ -156,7 +172,8 @@ class FanRegulation(StrEnum):
 
 @dataclass(frozen=True)
 class StoveState:
-    air_temperature: float
+    # None when the stove has no room probe (Thermorossi boards report 0).
+    air_temperature: float | None
     flue_temperature: int | None
     power_state: StoveStatus
     current_power: int | None
@@ -176,6 +193,10 @@ class StoveState:
     alarms: frozenset[StoveAlarm] | None = None
     # Room fan setting in percent, for dialects that have one.
     room_fan: int | None = None
+    # Room fan level setting (Thermorossi boards: 1 to 6).
+    fan_level: int | None = None
+    # Pellet reserve reported low or empty, for boards that sense it.
+    low_pellets: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)
