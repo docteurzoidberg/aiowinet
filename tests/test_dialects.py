@@ -30,17 +30,10 @@ async def test_detection_read_is_reused_by_get_state(stove_server):
     assert [req["category"] for req in stove_server.requests] == ["2", "11", "5"]
 
 
-@pytest.mark.parametrize(
-    "body,name",
-    [
-        ('{"params": [[0, 31], [2, 0]], "cat": 2}', "params"),
-        ('{"registers": [[1, 0]]}', "registers"),
-    ],
-)
-async def test_known_unsupported_dialect_is_named(stove_server, body, name):
-    stove_server.body = body
+async def test_known_unsupported_dialect_is_named(stove_server):
+    stove_server.body = '{"registers": [[1, 0]]}'
     async with PelletStove(stove_server.host) as stove:
-        with pytest.raises(PelletStoveUnsupportedDialectError, match=name):
+        with pytest.raises(PelletStoveUnsupportedDialectError, match="registers"):
             await stove.async_get_state()
         assert stove.dialect is None
 
@@ -52,14 +45,15 @@ async def test_unknown_answer_format(stove_server):
             await stove.async_read(r.POWER_STATE)
 
 
-@pytest.mark.parametrize("name", ["params", "registers", "nonsense"])
+@pytest.mark.parametrize("name", ["registers", "nonsense"])
 def test_only_implemented_dialects_can_be_forced(name):
     with pytest.raises(PelletStoveValueError):
         PelletStove("stove.example", dialect=name)
 
 
-def test_forced_dialect_is_known_before_any_read():
-    assert PelletStove("stove.example", dialect="ram_eep").dialect == "ram_eep"
+@pytest.mark.parametrize("name", ["ram_eep", "params"])
+def test_forced_dialect_is_known_before_any_read(name):
+    assert PelletStove("stove.example", dialect=name).dialect == name
 
 
 class _ToyDialect:
@@ -67,11 +61,16 @@ class _ToyDialect:
 
     name = "toy"
     power_state = r.Register("power_state", "ram", 0, read_only=True)
+    target_temperature = r.Register("target_temperature", "ram", 1)
+    power_level = r.Register("power_level", "ram", 2)
+    room_fan = None
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("toy"), list)
 
-    def parse_registers(self, payload: Mapping[str, object]) -> dict[RegisterKey, int]:
+    def parse_registers(
+        self, payload: Mapping[str, object], category: int
+    ) -> dict[RegisterKey, int]:
         rows = payload["toy"]
         assert isinstance(rows, list)
         return {("ram", reg_id): value for reg_id, value in rows}
@@ -112,6 +111,8 @@ async def test_a_new_dialect_plugs_in(stove_server, monkeypatch):
         assert state.buzzer is None
         with pytest.raises(PelletStoveUnsupportedError):
             await stove.async_set_fan_regulation("fan2", "4")
+        with pytest.raises(PelletStoveUnsupportedError):
+            await stove.async_set_room_fan(80)
 
 
 @pytest.mark.parametrize(

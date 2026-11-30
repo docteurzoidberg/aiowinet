@@ -19,6 +19,7 @@ from .models import (
     PowerCommandOutcome,
     PowerResult,
     PowerState,
+    StoveAlarm,
     StoveState,
 )
 from .registers import Register
@@ -42,5 +43,6 @@ __all__ = [
     "PowerResult",
     "PowerState",
     "Register",
+    "StoveAlarm",
     "StoveState",
 ]

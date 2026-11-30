@@ -9,6 +9,7 @@ import copy
 import json
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import parse_qsl
 
 from aiohttp import web
 
@@ -19,6 +20,7 @@ class StoveServer:
 
     frames: dict[int, dict[str, list[list[int]]]]
     requests: list[dict[str, str]] = field(default_factory=list)
+    bodies: list[str] = field(default_factory=list)
     toggle_body: str = '{"result": true}'
     status: int = 200
     body: str | None = None
@@ -56,7 +58,9 @@ class StoveServer:
             row[2] = value
 
     async def _handle(self, request: web.Request) -> web.Response:
-        data = {key: str(value) for key, value in (await request.post()).items()}
+        body = await request.text()
+        self.bodies.append(body)
+        data = dict(parse_qsl(body))
         self.requests.append(data)
         self.in_flight += 1
         self.peak = max(self.peak, self.in_flight)
@@ -100,3 +104,57 @@ class StoveServer:
     @classmethod
     def from_frames(cls, frames: dict[int, Any]) -> "StoveServer":
         return cls(copy.deepcopy(frames))
+
+
+class ParamsStoveServer(StoveServer):
+    """A stove whose module speaks the "params" dialect (module model 1)."""
+
+    @property
+    def power_state(self) -> int:
+        return self._register("param", 2)
+
+    @power_state.setter
+    def power_state(self, value: int) -> None:
+        self._set_register("param", 2, value)
+
+    def _rows(self, memory: str, reg_id: int) -> list[list[int]]:
+        return [
+            row
+            for rows in self.frames.values()
+            for row in rows  # type: ignore[union-attr]
+            if row[0] == reg_id
+        ]
+
+    def _register(self, memory: str, reg_id: int) -> int:
+        return self._rows(memory, reg_id)[0][1]
+
+    def _set_register(self, memory: str, reg_id: int, value: int) -> None:
+        for row in self._rows(memory, reg_id):
+            row[1] = value
+
+    def _answer(self, data: dict[str, str]) -> str:
+        key = data.get("key")
+        if key == "022":
+            return self.toggle_body
+        if key == "002":
+            self._set_register("param", int(data["regId"]), int(data["value"]))
+            return json.dumps({"result": True})
+        category = int(data["category"])
+        return json.dumps(
+            {
+                "params": self.frames[category],
+                "cat": category,
+                "signal": 4,
+                "bk": 0,
+                "authLevel": 0,
+                "model": 1,
+                "name": "NO NAME",
+            }
+        )
+
+
+# Synthetic values in the shape answered by a module model 1, firmware 0.42.
+PARAMS_FRAMES = {
+    2: [[0, 39], [1, 0], [2, 0], [3, 0], [50, 41], [51, 2], [242, 0]],
+    11: [[52, 1], [53, 0], [54, 8], [55, 10], [56, 1], [57, 1], [58, 1], [242, 0]],
+}

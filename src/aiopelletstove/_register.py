@@ -12,7 +12,7 @@ from .exceptions import (
 )
 
 Value = int | float | bool
-Memory = Literal["ram", "eep"]
+Memory = Literal["ram", "eep", "param"]
 
 
 @dataclass(frozen=True)

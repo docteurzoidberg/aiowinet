@@ -100,6 +100,19 @@ POWER_STATE_LABELS = {
 }
 
 
+class StoveAlarm(StrEnum):
+    """Alarms reported as bits by the "params" dialect (register 3)."""
+
+    SMOKE_PROBE_FAILURE = "smoke_probe_failure"
+    SMOKE_OVERTEMPERATURE = "smoke_overtemperature"
+    EXTRACTOR_MALFUNCTION = "extractor_malfunction"
+    FAILED_IGNITION = "failed_ignition"
+    NO_PELLETS = "no_pellets"
+    LACK_OF_PRESSURE = "lack_of_pressure"
+    THERMAL_SAFETY = "thermal_safety"
+    OPEN_PELLET_COMPARTMENT = "open_pellet_compartment"
+
+
 class FanRegulation(StrEnum):
     OFF = "off"
     LEVEL_1 = "1"
@@ -113,10 +126,10 @@ class FanRegulation(StrEnum):
 @dataclass(frozen=True)
 class StoveState:
     air_temperature: float
-    flue_temperature: int
+    flue_temperature: int | None
     power_state: PowerState
-    current_power: int
-    fan_speed: int
+    current_power: int | None
+    fan_speed: int | None
     target_temperature: float
     power_level: int
     standby_mode: bool | None
@@ -128,3 +141,7 @@ class StoveState:
     total_hours: int | None = None
     partial_hours: int | None = None
     ignition_count: int | None = None
+    # Decoded alarms, empty outside alarm states; None when the dialect has none.
+    alarms: frozenset[StoveAlarm] | None = None
+    # Room fan setting in percent, for dialects that have one.
+    room_fan: int | None = None

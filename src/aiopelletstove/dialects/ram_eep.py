@@ -82,13 +82,18 @@ class RamEepDialect:
 
     name = "ram_eep"
     power_state = POWER_STATE
+    target_temperature = TARGET_TEMPERATURE
+    power_level = POWER_LEVEL
+    room_fan: Register | None = None
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("ram"), list) or isinstance(
             payload.get("eep"), list
         )
 
-    def parse_registers(self, payload: Mapping[str, object]) -> dict[RegisterKey, int]:
+    def parse_registers(
+        self, payload: Mapping[str, object], category: int
+    ) -> dict[RegisterKey, int]:
         result: dict[RegisterKey, int] = {}
         for memory in ("ram", "eep"):
             rows = payload.get(memory, [])

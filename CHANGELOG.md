@@ -10,10 +10,20 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
 
 ### Added
 
+- The `params` dialect (`aiopelletstove.dialects.params`), spoken by WiNET
+  modules of Invicta, Ravelli, Piazzetta and other stoves: room temperature,
+  status, set point in half degrees, power level, stand-by mode, buzzer, room
+  fan in percent, and the alarms decoded from register 3 (`StoveAlarm`,
+  `StoveState.alarms`). Register map of module model 1, verified on an Invicta
+  Fontica 8 with module firmware 0.42; request bodies are identical to the module's
+  own web application. The status category is read last. An answer for
+  another category than the one asked for is rejected.
+- `async_set_target_temperature`, `async_set_power_level` and
+  `async_set_room_fan`, which use the registers of the stove's dialect.
 - Dialect detection: the answer format is recognised on the first read, and
   `PelletStove.dialect` names it. `PelletStove(..., dialect="ram_eep")` skips
   detection. A module that answers in a known format not supported yet
-  (`params`, `registers`) raises `PelletStoveUnsupportedDialectError` naming it.
+  (`registers`) raises `PelletStoveUnsupportedDialectError` naming it.
 - `PowerState.is_off` and `PowerState.is_alarm`, and `ALARM_STATES`: an alarm
   is neither on nor off.
 - **Breaking:** `PowerResult.PENDING`. After a toggle, `async_set_power`
@@ -39,9 +49,9 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
 
 - **Breaking:** `StoveState.target_temperature` is a `float`: other dialects
   set it in half degrees.
-- **Breaking:** `StoveState.standby_mode`, `buzzer` and `enable_fan` may be
-  `None`, for dialects that do not have them. The RAM/EEPROM dialect always
-  sets them.
+- **Breaking:** `StoveState.flue_temperature`, `current_power`, `fan_speed`,
+  `standby_mode`, `buzzer` and `enable_fan` may be `None`, for dialects that
+  do not have them. The RAM/EEPROM dialect always sets them.
 - A client that does not know its dialect yet reads category 2 before its
   first write, to recognise it.
 - An HTTP error status (4xx or 5xx) now raises `PelletStoveResponseError`

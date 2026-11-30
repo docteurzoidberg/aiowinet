@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from types import TracebackType
 from typing import Literal, Self
 
@@ -176,7 +176,7 @@ class PelletStove:
             },
         )
         dialect = self._dialect or self._detect(payload)
-        raw = dialect.parse_registers(payload)
+        raw = dialect.parse_registers(payload, category)
         self._dialect = dialect
         state_key = (dialect.power_state.memory, dialect.power_state.reg_id)
         if state_key in raw:
@@ -368,6 +368,42 @@ class PelletStove:
                 raise PelletStoveValueError("Cannot preserve unknown fan regulation")
             packed = r.pack_fans(fan2, fan3)
             await self._write_unlocked(r.FAN_REGULATION, packed)
+
+    async def _write_dialect_register(
+        self, pick: Callable[[Dialect], r.Register | None], what: str, value: r.Value
+    ) -> r.Value:
+        async with self._request_lock:
+            dialect, _ = await self._dialect_unlocked()
+            reg = pick(dialect)
+            if reg is None:
+                raise PelletStoveUnsupportedError(
+                    f"{what} does not exist in the {dialect.name} dialect"
+                )
+            return await self._write_unlocked(reg, value)
+
+    async def async_set_target_temperature(self, value: float) -> float:
+        """Set the room temperature set point and return the readback."""
+        return float(
+            await self._write_dialect_register(
+                lambda d: d.target_temperature, "Target temperature", value
+            )
+        )
+
+    async def async_set_power_level(self, level: int) -> int:
+        """Set the heating power level and return the readback."""
+        return int(
+            await self._write_dialect_register(
+                lambda d: d.power_level, "Power level", level
+            )
+        )
+
+    async def async_set_room_fan(self, percent: int) -> int:
+        """Set the room fan in percent ("params" dialect) and return the readback."""
+        return int(
+            await self._write_dialect_register(
+                lambda d: d.room_fan, "Room fan", percent
+            )
+        )
 
     def _require_ram_eep(self) -> None:
         if self._dialect is not None and self._dialect.name != "ram_eep":

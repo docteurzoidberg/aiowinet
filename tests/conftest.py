@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from .stove_server import StoveServer
+from .stove_server import PARAMS_FRAMES, ParamsStoveServer, StoveServer
 
 
 def pytest_collection_modifyitems(items):
@@ -36,6 +36,14 @@ def http():
 @pytest.fixture
 async def stove_server(frames):
     server = StoveServer.from_frames(frames)
+    await server.start()
+    yield server
+    await server.stop()
+
+
+@pytest.fixture
+async def params_server():
+    server = ParamsStoveServer.from_frames(PARAMS_FRAMES)
     await server.start()
     yield server
     await server.stop()

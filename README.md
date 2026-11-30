@@ -7,7 +7,10 @@
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A typed asyncio client for reading and controlling Wi-Fi pellet stoves over
-the local Micronova-style HTTP register interface. Read a complete stove state,
+the local Micronova-style HTTP register interface of WiNET-style modules. It
+speaks two of the module's answer formats ("dialects"): RAM/EEPROM addresses
+(`ram_eep`) and parameter lists (`params`, for instance Invicta, Ravelli or
+Piazzetta stoves). Read a complete stove state,
 write individual settings, or use the higher level power and fan controls.
 
 ## Install
@@ -43,7 +46,9 @@ print(f"Power state: {state.power_state.label}")
 | API | Purpose |
 | --- | --- |
 | `PelletStove(host, *, session=None, timeout=5.0, dialect=None, power_guard=900.0)` | Create a client for a hostname or address with optional port. The answer format (dialect) is recognised on the first read, or forced with `dialect="ram_eep"`. `power_guard` is explained under `async_set_power`. |
-| `dialect` | Name of the dialect the stove speaks (`"ram_eep"`), or `None` before the first read. |
+| `dialect` | Name of the dialect the stove speaks (`"ram_eep"` or `"params"`), or `None` before the first read. |
+| `async_set_target_temperature(value)`, `async_set_power_level(level)` | Set the room set point (whole degrees in `ram_eep`, half degrees in `params`) or the power level, and return the readback. |
+| `async_set_room_fan(percent)` | Set the room fan from 50 to 100 % in steps of 5. `params` dialect only. |
 | `async_get_state(include_diagnostics=True)` | Read common status and preferences into an immutable `StoveState`. Set `include_diagnostics=False` to skip alarm and usage counters; those fields will be `None`. |
 | `async_read(register)`, `async_read_many(registers)` | Read and decode registers. Batch reads issue one request per register category. |
 | `async_write(register, value)` | Validate and write a register, then return the decoded readback. |
@@ -63,7 +68,9 @@ a command's sequence of requests. Use one client per stove to share the queue.
 Unknown power codes retain their integer value with a label of
 `unknown_<code>` and `is_known=False`. The enum reports both active heating and
 ashpan cleaning as `on`. An alarm is neither on nor off (`is_alarm`): the stove
-stopped and waits for the user. Off and unknown states zero stale power, flue
+stopped and waits for the user. `StoveState` fields a dialect does not provide
+are `None`: `params` has no flue temperature, current power, fan speed or fan
+channels, but reports decoded `alarms` and the `room_fan` setting. Off and unknown states zero stale power, flue
 temperature, and fan speed. A fan channel with an unsupported code is `None`;
 the client refuses a write that would overwrite an unknown setting on the
 other channel.
@@ -88,7 +95,10 @@ Requires Python **3.11 or later** and `aiohttp>=3.9,<4`. CI tests Python 3.11,
 3.12, 3.13, and 3.14. The package includes type information.
 
 The stove's Wi-Fi module and firmware must expose the local HTTP form API
-and the RAM and EEPROM registers defined in this package. Compatibility
+and one of the register layouts defined in this package. The `params` map is
+the one of module model 1, verified on an Invicta Fontica 8 with module
+firmware 0.42; its status category is read last, because these modules seem
+to refresh from the stove only the categories they are asked for often. Compatibility
 depends on the register layout; the package does not verify models by name.
 Requests use plain HTTP with no login handshake or internal retries. A
 timeout applies to each request, so operations spanning several categories

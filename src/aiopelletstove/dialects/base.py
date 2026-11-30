@@ -18,12 +18,17 @@ class Dialect(Protocol):
 
     name: str
     power_state: Register
+    target_temperature: Register
+    power_level: Register
+    room_fan: Register | None
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         """Tell whether a get-registers answer is in this dialect."""
 
-    def parse_registers(self, payload: Mapping[str, object]) -> dict[RegisterKey, int]:
-        """Extract raw register values from a get-registers answer."""
+    def parse_registers(
+        self, payload: Mapping[str, object], category: int
+    ) -> dict[RegisterKey, int]:
+        """Extract raw register values from the answer for one category."""
 
     def write_request(self, reg: Register, raw: int) -> dict[str, str]:
         """Build the set-register form fields for a raw value."""
