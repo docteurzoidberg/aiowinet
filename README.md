@@ -50,7 +50,8 @@ print(f"Power state: {state.power_state.label}")
 | `PelletStove(host, *, session=None, timeout=5.0, dialect=None, profile=None, power_guard=900.0)` | Create a client for a hostname or address with optional port. The answer format (dialect) and the register map (profile) are recognised on the first read; force them with `dialect="ram_eep"`, `profile="params_model1"` or your own `Profile`. `power_guard` is explained under `async_set_power`. |
 | `dialect`, `profile` | Name of the dialect the stove speaks (`"ram_eep"`, `"params"` or `"registers"`), and the `Profile` it is read with, or `None` before the first read. |
 | `async_set_target_temperature(value)`, `async_set_power_level(level)` | Set the room set point (whole degrees in `ram_eep`, half degrees in `params`) or the power level, and return the readback. |
-| `async_set_room_fan(percent)` | Set the room fan from 50 to 100 % in steps of 5. `params` dialect only. |
+| `async_set_room_fan(percent)` | Set the room fan from 50 to 100 % in steps of 5 (`params_model1`). |
+| `async_set_fan_level(level)` | Set the room fan level from 1 to 6 (`thermorossi`). |
 | `async_get_state(include_diagnostics=True)` | Read common status and preferences into an immutable `StoveState`. Set `include_diagnostics=False` to skip alarm and usage counters; those fields will be `None`. |
 | `async_read(register)`, `async_read_many(registers)` | Read and decode registers. Batch reads issue one request per register category. |
 | `async_write(register, value)` | Validate and write a register, then return the decoded readback. |
@@ -100,7 +101,7 @@ What each profile provides:
 
 | | `params_model1` | `thermorossi` | `ram_eep_micronova` |
 | --- | --- | --- | --- |
-| Room temperature, set point, power level | ✓ (half degrees) | ✓ (quarter degrees; no room probe: `None`) | ✓ |
+| Room temperature, set point, power level | ✓ (half degrees) | ✓ (quarter degrees; no room probe: `None`; power written 1–5, since 0 stops some boards) | ✓ |
 | Status table | Micronova (`PowerState`) | Thermorossi (`ThermorossiStatus`) | Micronova (`PowerState`) |
 | On and off | toggle, guarded | absolute write of register 1 | toggle, guarded |
 | Alarms | 8 named alarms, in alarm states | 17 named alarms, in every status | last alarm code (diagnostics) |

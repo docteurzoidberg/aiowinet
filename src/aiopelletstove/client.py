@@ -538,6 +538,14 @@ class PelletStove:
             )
         )
 
+    async def async_set_fan_level(self, level: int) -> int:
+        """Set the room fan level (Thermorossi: 1 to 6) and return the readback."""
+        return int(
+            await self._write_dialect_register(
+                lambda p: p.fan_level, "Fan level", level
+            )
+        )
+
     async def async_get_module_info(self) -> ModuleInfo:
         """Read the status of the Wi-Fi module: firmware, update, Wi-Fi level.
 

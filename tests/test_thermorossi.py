@@ -190,3 +190,33 @@ async def test_set_point_write(registers_server):
     assert {"key": "002", "regId": "15", "value": "162", "result": "false"} in (
         registers_server.requests
     )
+
+
+async def test_power_and_fan_levels(registers_server):
+    async with PelletStove(registers_server.host) as stove:
+        assert await stove.async_set_power_level(5) == 5
+        assert await stove.async_set_fan_level(6) == 6
+        state = await stove.async_get_state()
+        assert (state.power_level, state.fan_level) == (5, 6)
+        for level in (0, 6):
+            with pytest.raises(PelletStoveValueError):
+                await stove.async_set_power_level(level)
+        for level in (0, 7):
+            with pytest.raises(PelletStoveValueError):
+                await stove.async_set_fan_level(level)
+    assert commands(registers_server) == [
+        {"key": "002", "regId": "12", "value": "5", "result": "false"},
+        {"key": "002", "regId": "13", "value": "6", "result": "false"},
+    ]
+
+
+async def test_level_zero_is_still_read(registers_server):
+    registers_server.set_register(12, 0)
+    async with PelletStove(registers_server.host) as stove:
+        assert (await stove.async_get_state()).power_level == 0
+
+
+async def test_fan_level_needs_a_profile_that_has_it(params_server):
+    async with PelletStove(params_server.host) as stove:
+        with pytest.raises(PelletStoveUnsupportedError, match="params_model1"):
+            await stove.async_set_fan_level(3)

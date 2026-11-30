@@ -101,7 +101,10 @@ ROOM_TEMPERATURE = Register(
     scale=0.25,
     offset=-18,
 )
-POWER_LEVEL = Register("power_level", "register", 12, category=1, minimum=0, maximum=5)
+# Power level, read 0 to 5. Written 1 to 5 only: on the IDRA 21, 0 stops the
+# stove and 5 is the automatic mode (superzu/hydrostove-thermorossi-ha), so a
+# level setting never doubles as an off command.
+POWER_LEVEL = Register("power_level", "register", 12, category=1, minimum=1, maximum=5)
 FAN_LEVEL = Register("fan_level", "register", 13, category=1, minimum=1, maximum=6)
 FLUE_TEMPERATURE = Register(
     "flue_temperature", "register", 21, category=1, read_only=True
@@ -152,6 +155,7 @@ THERMOROSSI = Profile(
     power_state=POWER_STATE,
     target_temperature=TARGET_TEMPERATURE,
     power_level=POWER_LEVEL,
+    fan_level=FAN_LEVEL,
     state_registers=STATE_REGISTERS,
     alarm_bits=ALARM_LOW,
     alarm_names=ALARM_NAMES,

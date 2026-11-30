@@ -45,6 +45,7 @@ class Profile:
     # Slow counters, read only when diagnostics are requested.
     diagnostic_registers: tuple[Register, ...] = ()
     room_fan: Register | None = None
+    fan_level: Register | None = None
     # Register holding alarm bits, and the alarm of each bit, lowest first.
     alarm_bits: Register | None = None
     alarm_names: tuple[StoveAlarm, ...] = ()

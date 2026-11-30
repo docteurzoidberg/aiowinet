@@ -43,6 +43,9 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
   like a toggle, but a new command replaces a pending one instead of being
   refused, since it cannot cancel it by mistake. Boards without a toggle
   refuse `async_toggle_power` (`PelletStoveUnsupportedError`).
+- `async_set_fan_level()` (Thermorossi fan level 1 to 6). The Thermorossi
+  power level is written from 1 to 5 only: on some of these boards 0 stops the
+  stove, and a level setting must not double as an off command.
 - `StoveState.fan_level` and `StoveState.low_pellets`; `StoveAlarm` gains the
   Thermorossi alarms and `UNKNOWN`, reported for a set bit a profile does not
   name.
