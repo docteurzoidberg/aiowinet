@@ -12,13 +12,14 @@ import aiohttp
 from yarl import URL
 
 from . import registers as r
+from ._profile import Profile
 from .const import (
     API_KEY_GET_REGISTERS,
     API_KEY_SET_REGISTER,
     API_KEY_TOGGLE_POWER,
     PATH_GET_STATUS,
 )
-from .dialects import DIALECTS, PLANNED_DIALECTS, Dialect, RegisterKey
+from .dialects import DIALECTS, PLANNED_DIALECTS, PROFILES, Dialect, RegisterKey
 from .exceptions import (
     PelletStoveConnectionError,
     PelletStovePowerOutcomeUnknownError,
@@ -29,14 +30,14 @@ from .exceptions import (
     PelletStoveValueError,
 )
 from .models import (
-    ALARM_STATES,
-    TOGGLE_BLOCKED_STATES,
+    BLOCKED_ACTIVITIES,
+    Activity,
     FanRegulation,
     ModuleInfo,
     PowerCommandOutcome,
     PowerResult,
-    PowerState,
     StoveState,
+    StoveStatus,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -45,17 +46,10 @@ _WRITE_GAP = 0.15
 _JSON_DECODER = json.JSONDecoder()
 # Category read first to recognise the dialect: every dialect serves it.
 _DETECTION_CATEGORY = 2
-# Statuses that confirm a pending power command (a shutdown always ends with
-# final cleaning, then off). An alarm ends the attempt either way.
-_CONFIRMS_ON = frozenset(
-    {
-        PowerState.AWAITING_FLAME_1,
-        PowerState.AWAITING_FLAME_2,
-        PowerState.LIGHTING,
-        PowerState.RUNNING,
-    }
-)
-_CONFIRMS_OFF = frozenset({PowerState.FINAL_CLEANING, PowerState.OFF})
+# Activities that confirm a pending power command (a shutdown always ends with
+# final cleaning, then off). An alarm ends an on or off attempt either way.
+_CONFIRMS_ON = frozenset({Activity.STARTING, Activity.ON})
+_CONFIRMS_OFF = frozenset({Activity.SHUTTING_DOWN, Activity.OFF})
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +58,7 @@ class _PendingPower:
 
     on: bool
     since: float
-    confirms: frozenset[PowerState]
+    confirms: frozenset[Activity]
 
 
 DEFAULT_POWER_GUARD = 900.0
@@ -95,6 +89,7 @@ class PelletStove:
         session: aiohttp.ClientSession | None = None,
         timeout: float = 5.0,
         dialect: str | None = None,
+        profile: str | Profile | None = None,
         power_guard: float = DEFAULT_POWER_GUARD,
     ) -> None:
         try:
@@ -116,10 +111,24 @@ class PelletStove:
         self._owns_session = session is None
         self._timeout = aiohttp.ClientTimeout(total=timeout)
         self._dialect: Dialect | None = None
+        self._profile: Profile | None = None
+        if isinstance(profile, str):
+            if profile not in PROFILES:
+                raise PelletStoveValueError(f"Unknown profile: {profile}")
+            profile = PROFILES[profile]
+        if profile is not None:
+            if dialect is not None and dialect != profile.dialect:
+                raise PelletStoveValueError(
+                    f"Profile {profile.name} is for the {profile.dialect} dialect"
+                )
+            dialect = profile.dialect
+            self._profile = profile
         if dialect is not None:
             if dialect not in DIALECTS:
                 raise PelletStoveValueError(f"Unsupported dialect: {dialect}")
             self._dialect = DIALECTS[dialect]
+            # A forced dialect is read with its default (first) profile.
+            self._profile = self._profile or self._dialect.profiles[0]
         if not power_guard > 0:
             raise PelletStoveValueError("power_guard must be positive")
         self._power_guard = power_guard
@@ -192,10 +201,13 @@ class PelletStove:
         )
         dialect = self._dialect or self._detect(payload)
         raw = dialect.parse_registers(payload, category)
-        self._dialect = dialect
-        state_key = (dialect.power_state.memory, dialect.power_state.reg_id)
-        if state_key in raw:
-            self._observe_power_state(PowerState(raw[state_key]))
+        profile = self._profile or dialect.select_profile(payload)
+        if self._profile is None:
+            _LOGGER.debug("Stove registers read with the %s profile", profile.name)
+        self._dialect, self._profile = dialect, profile
+        reg = profile.power_state
+        if (reg.memory, reg.reg_id) in raw:
+            self._observe_power_state(profile.status(raw[(reg.memory, reg.reg_id)]))
         return raw
 
     @staticmethod
@@ -214,23 +226,28 @@ class PelletStove:
 
     async def _dialect_unlocked(
         self,
-    ) -> tuple[Dialect, dict[int, dict[RegisterKey, int]]]:
-        """Return the dialect, and the category read to recognise it, if any."""
-        if self._dialect is not None:
-            return self._dialect, {}
+    ) -> tuple[Dialect, Profile, dict[int, dict[RegisterKey, int]]]:
+        """Return the dialect and profile, and the category read to find them."""
+        if self._dialect is not None and self._profile is not None:
+            return self._dialect, self._profile, {}
         raw = await self._fetch_category_unlocked(_DETECTION_CATEGORY)
-        assert self._dialect is not None
-        return self._dialect, {_DETECTION_CATEGORY: raw}
+        assert self._dialect is not None and self._profile is not None
+        return self._dialect, self._profile, {_DETECTION_CATEGORY: raw}
 
     @property
     def dialect(self) -> str | None:
         """Name of the dialect the stove speaks, or None before the first read."""
         return None if self._dialect is None else self._dialect.name
 
-    def _observe_power_state(self, state: PowerState) -> None:
+    @property
+    def profile(self) -> Profile | None:
+        """Profile the stove is read with, or None before the first read."""
+        return self._profile
+
+    def _observe_power_state(self, state: StoveStatus) -> None:
         if self._pending_power is None:
             return
-        if state in self._pending_power.confirms:
+        if state.activity in self._pending_power.confirms:
             self._pending_power = None
 
     @property
@@ -281,7 +298,7 @@ class PelletStove:
 
     async def _write_unlocked(self, reg: r.Register, value: r.Value) -> r.Value:
         raw = r.encode(reg, value)
-        dialect, _ = await self._dialect_unlocked()
+        dialect, _, _ = await self._dialect_unlocked()
         response = await self._post_unlocked(
             "/ajax/set-register", dialect.write_request(reg, raw)
         )
@@ -313,7 +330,8 @@ class PelletStove:
     async def async_set_power(self, on: bool) -> PowerCommandOutcome:
         """Toggle only when needed, judged from a read under the request lock.
 
-        No toggle is sent for unknown states or ``TOGGLE_BLOCKED_STATES``.
+        No toggle is sent for unknown states, final cleaning, standby or
+        alarms (``BLOCKED_ACTIVITIES``).
         ``TOGGLED`` means the stove acknowledged the toggle; it typically
         reports the new power state a minute or more later, and the register
         keeps the old state until then. A second toggle in that window would
@@ -330,14 +348,14 @@ class PelletStove:
         Other errors mean no toggle was sent.
         """
         async with self._request_lock:
-            dialect, state = await self._read_power_state_unlocked()
+            _, state = await self._read_power_state_unlocked()
             if (pending := self._pending_outcome(state)) is not None:
                 return pending
-            if not state.is_known or state in TOGGLE_BLOCKED_STATES:
+            if state.activity in BLOCKED_ACTIVITIES:
                 return PowerCommandOutcome(PowerResult.BLOCKED, state)
             if state.is_on == on:
                 return PowerCommandOutcome(PowerResult.UNCHANGED, state)
-            confirms = (_CONFIRMS_ON if on else _CONFIRMS_OFF) | ALARM_STATES
+            confirms = (_CONFIRMS_ON if on else _CONFIRMS_OFF) | {Activity.ALARM}
             await self._send_power_command_unlocked(
                 _PendingPower(on, self._now(), confirms),
                 {"key": API_KEY_TOGGLE_POWER},
@@ -363,11 +381,11 @@ class PelletStove:
         ``async_set_power`` otherwise.
         """
         async with self._request_lock:
-            dialect, state = await self._read_power_state_unlocked()
-            request = dialect.alarm_clear_request
+            profile, state = await self._read_power_state_unlocked()
+            request = profile.alarm_clear_request
             if request is None:
                 raise PelletStoveUnsupportedError(
-                    f"Clearing an alarm is not known in the {dialect.name} dialect"
+                    f"Clearing an alarm is not known for the {profile.name} profile"
                 )
             if (pending := self._pending_outcome(state)) is not None:
                 return pending
@@ -382,15 +400,15 @@ class PelletStove:
     def _now() -> float:
         return asyncio.get_running_loop().time()
 
-    async def _read_power_state_unlocked(self) -> tuple[Dialect, PowerState]:
-        dialect, fetched = await self._dialect_unlocked()
-        reg = dialect.power_state
+    async def _read_power_state_unlocked(self) -> tuple[Profile, StoveStatus]:
+        _, profile, fetched = await self._dialect_unlocked()
+        reg = profile.power_state
         raw = fetched.get(reg.category)
         if raw is None:
             raw = await self._fetch_category_unlocked(reg.category)
-        return dialect, PowerState(int(self._decode_register(reg, raw)))
+        return profile, profile.status(int(self._decode_register(reg, raw)))
 
-    def _pending_outcome(self, state: PowerState) -> PowerCommandOutcome | None:
+    def _pending_outcome(self, state: StoveStatus) -> PowerCommandOutcome | None:
         """``pending`` while an unconfirmed command is guarded, else None."""
         if self._pending_power is None:
             return None
@@ -443,14 +461,14 @@ class PelletStove:
             await self._write_unlocked(r.FAN_REGULATION, packed)
 
     async def _write_dialect_register(
-        self, pick: Callable[[Dialect], r.Register | None], what: str, value: r.Value
+        self, pick: Callable[[Profile], r.Register | None], what: str, value: r.Value
     ) -> r.Value:
         async with self._request_lock:
-            dialect, _ = await self._dialect_unlocked()
-            reg = pick(dialect)
+            _, profile, _ = await self._dialect_unlocked()
+            reg = pick(profile)
             if reg is None:
                 raise PelletStoveUnsupportedError(
-                    f"{what} does not exist in the {dialect.name} dialect"
+                    f"{what} does not exist in the {profile.name} profile"
                 )
             return await self._write_unlocked(reg, value)
 
@@ -458,7 +476,7 @@ class PelletStove:
         """Set the room temperature set point and return the readback."""
         return float(
             await self._write_dialect_register(
-                lambda d: d.target_temperature, "Target temperature", value
+                lambda p: p.target_temperature, "Target temperature", value
             )
         )
 
@@ -466,7 +484,7 @@ class PelletStove:
         """Set the heating power level and return the readback."""
         return int(
             await self._write_dialect_register(
-                lambda d: d.power_level, "Power level", level
+                lambda p: p.power_level, "Power level", level
             )
         )
 
@@ -474,7 +492,7 @@ class PelletStove:
         """Set the room fan in percent ("params" dialect) and return the readback."""
         return int(
             await self._write_dialect_register(
-                lambda d: d.room_fan, "Room fan", percent
+                lambda p: p.room_fan, "Room fan", percent
             )
         )
 
@@ -508,8 +526,9 @@ class PelletStove:
     async def async_get_state(self, *, include_diagnostics: bool = True) -> StoveState:
         """Fetch common/preferences and optionally the slow diagnostic counters."""
         async with self._request_lock:
-            dialect, fetched = await self._dialect_unlocked()
-        values = await self._read_many(
-            dialect.state_registers(include_diagnostics), fetched
-        )
-        return dialect.build_state(values, include_diagnostics)
+            dialect, profile, fetched = await self._dialect_unlocked()
+        regs = profile.state_registers
+        if include_diagnostics:
+            regs += profile.diagnostic_registers
+        values = await self._read_many(regs, fetched)
+        return dialect.build_state(profile, values, include_diagnostics)

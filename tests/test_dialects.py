@@ -10,6 +10,7 @@ from aiopelletstove import (
     PelletStoveUnsupportedError,
     PelletStoveValueError,
     PowerState,
+    Profile,
     StoveState,
 )
 from aiopelletstove import registers as r
@@ -56,18 +57,29 @@ def test_forced_dialect_is_known_before_any_read(name):
     assert PelletStove("stove.example", dialect=name).dialect == name
 
 
+_TOY_POWER_STATE = r.Register("power_state", "ram", 0, read_only=True)
+_TOY_PROFILE = Profile(
+    name="toy_board",
+    dialect="toy",
+    status=PowerState,
+    power_state=_TOY_POWER_STATE,
+    target_temperature=r.Register("target_temperature", "ram", 1),
+    power_level=r.Register("power_level", "ram", 2),
+    state_registers=(_TOY_POWER_STATE,),
+)
+
+
 class _ToyDialect:
     """A made-up dialect, to show that one plugs in without touching the client."""
 
     name = "toy"
-    power_state = r.Register("power_state", "ram", 0, read_only=True)
-    target_temperature = r.Register("target_temperature", "ram", 1)
-    power_level = r.Register("power_level", "ram", 2)
-    room_fan = None
-    alarm_clear_request = None
+    profiles: tuple[Profile, ...] = (_TOY_PROFILE,)
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("toy"), list)
+
+    def select_profile(self, payload: Mapping[str, object]) -> Profile:
+        return _TOY_PROFILE
 
     def parse_registers(
         self, payload: Mapping[str, object], category: int
@@ -79,16 +91,13 @@ class _ToyDialect:
     def write_request(self, reg: r.Register, raw: int) -> dict[str, str]:
         return {"key": "002", "regId": str(reg.reg_id), "value": str(raw)}
 
-    def state_registers(self, include_diagnostics: bool) -> tuple[r.Register, ...]:
-        return (self.power_state,)
-
     def build_state(
-        self, values: Mapping[str, r.Value], include_diagnostics: bool
+        self, profile: Profile, values: Mapping[str, r.Value], include_diagnostics: bool
     ) -> StoveState:
         return StoveState(
             air_temperature=0.0,
             flue_temperature=0,
-            power_state=PowerState(int(values["power_state"])),
+            power_state=profile.status(int(values["power_state"])),
             current_power=0,
             fan_speed=0,
             target_temperature=20.5,
@@ -107,6 +116,7 @@ async def test_a_new_dialect_plugs_in(stove_server, monkeypatch):
     async with PelletStove(stove_server.host) as stove:
         state = await stove.async_get_state()
         assert stove.dialect == "toy"
+        assert stove.profile == _TOY_PROFILE
         assert state.power_state == PowerState.RUNNING
         assert state.target_temperature == 20.5
         assert state.buzzer is None

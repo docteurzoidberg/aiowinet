@@ -5,7 +5,72 @@ from enum import IntEnum, StrEnum
 from typing import Self
 
 
-class PowerState(IntEnum):
+class Activity(StrEnum):
+    """What the stove is doing, whatever the status table of its board."""
+
+    OFF = "off"
+    STARTING = "starting"
+    ON = "on"
+    SHUTTING_DOWN = "shutting_down"
+    STANDBY = "standby"
+    # Neither on nor off: the stove stopped burning and waits for the user.
+    ALARM = "alarm"
+    UNKNOWN = "unknown"
+
+
+class StoveStatus(IntEnum):
+    """Status code of a stove board, with the meaning given by its table.
+
+    Boards number their statuses differently: each profile has a subclass with
+    its own members and ``describe`` table. Codes missing from the table keep
+    their integer value, with a label of ``unknown_<code>``.
+    """
+
+    @classmethod
+    def _missing_(cls, value: object) -> Self | None:
+        if not isinstance(value, int):
+            return None
+        state = int.__new__(cls, value)
+        state._name_ = f"UNKNOWN_{value}"
+        state._value_ = value
+        return state
+
+    @classmethod
+    def describe(cls, code: int) -> tuple[str, Activity] | None:
+        """Label and activity of a code, or None for an unknown code."""
+        raise NotImplementedError
+
+    @property
+    def activity(self) -> Activity:
+        entry = type(self).describe(self.value)
+        return Activity.UNKNOWN if entry is None else entry[1]
+
+    @property
+    def is_known(self) -> bool:
+        return self.activity != Activity.UNKNOWN
+
+    @property
+    def is_on(self) -> bool:
+        return self.activity in (Activity.STARTING, Activity.ON)
+
+    @property
+    def is_off(self) -> bool:
+        return self.activity == Activity.OFF
+
+    @property
+    def is_alarm(self) -> bool:
+        """In alarm the stove is neither on nor off: it waits for the user."""
+        return self.activity == Activity.ALARM
+
+    @property
+    def label(self) -> str:
+        entry = type(self).describe(self.value)
+        return f"unknown_{self.value}" if entry is None else entry[0]
+
+
+class PowerState(StoveStatus):
+    """The Micronova status table, used by the ram/eep and params dialects."""
+
     OFF = 0
     AWAITING_FLAME_1 = 1
     AWAITING_FLAME_2 = 2
@@ -18,54 +83,34 @@ class PowerState(IntEnum):
     ALARM_MEMORY = 9
 
     @classmethod
-    def _missing_(cls, value: object) -> Self | None:
-        if not isinstance(value, int):
-            return None
-        state = int.__new__(cls, value)
-        state._name_ = f"UNKNOWN_{value}"
-        state._value_ = value
-        return state
-
-    @property
-    def is_known(self) -> bool:
-        return self in POWER_STATE_LABELS
-
-    @property
-    def is_on(self) -> bool:
-        return self in ON_STATES
-
-    @property
-    def is_off(self) -> bool:
-        return self == PowerState.OFF
-
-    @property
-    def is_alarm(self) -> bool:
-        """In alarm the stove is neither on nor off: it waits for the user."""
-        return self in ALARM_STATES
-
-    @property
-    def label(self) -> str:
-        return POWER_STATE_LABELS.get(self, f"unknown_{self.value}")
+    def describe(cls, code: int) -> tuple[str, Activity] | None:
+        return _MICRONOVA_STATUSES.get(code)
 
 
-ON_STATES = frozenset(
-    {
-        PowerState.AWAITING_FLAME_1,
-        PowerState.AWAITING_FLAME_2,
-        PowerState.LIGHTING,
-        PowerState.RUNNING,
-        PowerState.ASHPAN_CLEANING,
-    }
+_MICRONOVA_STATUSES: dict[int, tuple[str, Activity]] = {
+    0: ("off", Activity.OFF),
+    1: ("awaiting_flame", Activity.STARTING),
+    2: ("awaiting_flame", Activity.STARTING),
+    3: ("lighting", Activity.STARTING),
+    4: ("on", Activity.ON),
+    5: ("on", Activity.ON),
+    6: ("final_cleaning", Activity.SHUTTING_DOWN),
+    7: ("standby", Activity.STANDBY),
+    8: ("alarm", Activity.ALARM),
+    9: ("alarm_memory", Activity.ALARM),
+}
+POWER_STATE_LABELS = {
+    PowerState(code): label for code, (label, _) in _MICRONOVA_STATUSES.items()
+}
+ON_STATES = frozenset(state for state in PowerState if state.is_on)
+ALARM_STATES = frozenset(state for state in PowerState if state.is_alarm)
+# Activities in which ``async_set_power`` sends nothing: the effect of a power
+# command there is undocumented or unsafe.
+BLOCKED_ACTIVITIES = frozenset(
+    {Activity.SHUTTING_DOWN, Activity.STANDBY, Activity.ALARM, Activity.UNKNOWN}
 )
-ALARM_STATES = frozenset({PowerState.ALARM, PowerState.ALARM_MEMORY})
-# States in which the effect of the power toggle is undocumented or unsafe.
 TOGGLE_BLOCKED_STATES = frozenset(
-    {
-        PowerState.FINAL_CLEANING,
-        PowerState.STANDBY,
-        PowerState.ALARM,
-        PowerState.ALARM_MEMORY,
-    }
+    state for state in PowerState if state.activity in BLOCKED_ACTIVITIES
 )
 
 
@@ -83,21 +128,7 @@ class PowerCommandOutcome:
     """Result of ``async_set_power`` and the power state read under its lock."""
 
     result: PowerResult
-    state: PowerState
-
-
-POWER_STATE_LABELS = {
-    PowerState.OFF: "off",
-    PowerState.AWAITING_FLAME_1: "awaiting_flame",
-    PowerState.AWAITING_FLAME_2: "awaiting_flame",
-    PowerState.LIGHTING: "lighting",
-    PowerState.RUNNING: "on",
-    PowerState.ASHPAN_CLEANING: "on",
-    PowerState.FINAL_CLEANING: "final_cleaning",
-    PowerState.STANDBY: "standby",
-    PowerState.ALARM: "alarm",
-    PowerState.ALARM_MEMORY: "alarm_memory",
-}
+    state: StoveStatus
 
 
 class StoveAlarm(StrEnum):
@@ -127,7 +158,7 @@ class FanRegulation(StrEnum):
 class StoveState:
     air_temperature: float
     flue_temperature: int | None
-    power_state: PowerState
+    power_state: StoveStatus
     current_power: int | None
     fan_speed: int | None
     target_temperature: float

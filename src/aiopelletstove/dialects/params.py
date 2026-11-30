@@ -10,13 +10,17 @@ and stove boards may use other registers: a missing register is reported as
 an error rather than guessed. See WINET-API.md for the protocol reference.
 """
 
+import logging
 from collections.abc import Mapping
 
+from .._profile import Profile
 from .._register import Register, Value
 from ..const import API_KEY_SET_REGISTER, API_KEY_TOGGLE_POWER
 from ..exceptions import PelletStoveResponseError
-from ..models import ALARM_STATES, PowerState, StoveAlarm, StoveState
+from ..models import PowerState, StoveAlarm, StoveState, StoveStatus
 from .base import RegisterKey
+
+_LOGGER = logging.getLogger(__name__)
 
 # Category 2: status, temperatures, power (read last, see READ ORDER below).
 ROOM_TEMPERATURE = Register(
@@ -62,29 +66,59 @@ ALARM_BIT_NAMES = (
 )
 
 
-def decode_alarms(power_state: PowerState, bits: int) -> frozenset[StoveAlarm]:
+PARAMS_MODEL1 = Profile(
+    name="params_model1",
+    dialect="params",
+    status=PowerState,
+    power_state=POWER_STATE,
+    target_temperature=TARGET_TEMPERATURE,
+    power_level=POWER_LEVEL,
+    state_registers=REGISTERS,
+    room_fan=ROOM_FAN,
+    alarm_bits=ALARM_BITS,
+    alarm_names=ALARM_BIT_NAMES,
+    # The power toggle: in alarm it clears the alarm and starts the final
+    # cleaning, as the stove's panel and the module web application do.
+    alarm_clear_request={"key": API_KEY_TOGGLE_POWER},
+    source="WiNET module web application, module model 1",
+    verified_on="Invicta Fontica 8, module firmware 0.42",
+)
+
+
+def decode_alarms(power_state: StoveStatus, bits: int) -> frozenset[StoveAlarm]:
     """Alarms set in register 3; it means nothing outside alarm states."""
-    if power_state not in ALARM_STATES:
-        return frozenset()
-    return frozenset(
-        name for bit, name in enumerate(ALARM_BIT_NAMES) if bits & (1 << bit)
-    )
+    return PARAMS_MODEL1.decode_alarms(power_state, bits)
+
+
+def _int_or_none(values: Mapping[str, Value], name: str) -> int | None:
+    value = values.get(name)
+    return None if value is None else int(value)
+
+
+def _bool_or_none(values: Mapping[str, Value], name: str) -> bool | None:
+    value = values.get(name)
+    return None if value is None else bool(value)
 
 
 class ParamsDialect:
     """Registers listed as ``[id, value]`` pairs, one category per request."""
 
     name = "params"
-    power_state = POWER_STATE
-    target_temperature = TARGET_TEMPERATURE
-    power_level = POWER_LEVEL
-    room_fan: Register | None = ROOM_FAN
-    # The power toggle: in alarm it clears the alarm and starts the final
-    # cleaning, as the stove's panel and the module web application do.
-    alarm_clear_request: Mapping[str, str] | None = {"key": API_KEY_TOGGLE_POWER}
+    profiles: tuple[Profile, ...] = (PARAMS_MODEL1,)
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("params"), list)
+
+    def select_profile(self, payload: Mapping[str, object]) -> Profile:
+        model = payload.get("model")
+        if model != 1:
+            _LOGGER.warning(
+                "Module model %r: reading it with the %s profile, verified on"
+                " module model 1 only",
+                model,
+                PARAMS_MODEL1.name,
+            )
+        return PARAMS_MODEL1
 
     def parse_registers(
         self, payload: Mapping[str, object], category: int
@@ -118,28 +152,30 @@ class ParamsDialect:
             "value": str(raw),
         }
 
-    def state_registers(self, include_diagnostics: bool) -> tuple[Register, ...]:
-        return REGISTERS
-
     def build_state(
-        self, values: Mapping[str, Value], include_diagnostics: bool
+        self, profile: Profile, values: Mapping[str, Value], include_diagnostics: bool
     ) -> StoveState:
-        power_state = PowerState(int(values["power_state"]))
+        status = profile.status(int(values[profile.power_state.name]))
+        alarms = (
+            None
+            if profile.alarm_bits is None
+            else profile.decode_alarms(status, int(values[profile.alarm_bits.name]))
+        )
         return StoveState(
             air_temperature=float(values["air_temperature"]),
-            flue_temperature=None,
-            power_state=power_state,
-            current_power=None,
-            fan_speed=None,
-            target_temperature=float(values["target_temperature"]),
-            power_level=int(values["power_level"]),
-            standby_mode=bool(values["standby_mode"]),
-            buzzer=bool(values["buzzer"]),
+            flue_temperature=_int_or_none(values, "flue_temperature"),
+            power_state=status,
+            current_power=_int_or_none(values, "current_power"),
+            fan_speed=_int_or_none(values, "fan_speed"),
+            target_temperature=float(values[profile.target_temperature.name]),
+            power_level=int(values[profile.power_level.name]),
+            standby_mode=_bool_or_none(values, "standby_mode"),
+            buzzer=_bool_or_none(values, "buzzer"),
             enable_fan=None,
             fan2_regulation=None,
             fan3_regulation=None,
-            alarms=decode_alarms(power_state, int(values["alarm_bits"])),
-            room_fan=int(values["room_fan"]),
+            alarms=alarms,
+            room_fan=_int_or_none(values, "room_fan"),
         )
 
 

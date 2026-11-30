@@ -7,6 +7,7 @@ Answer to ``key=020&category=N``::
 
 from collections.abc import Mapping
 
+from .._profile import Profile
 from .._register import Memory, Register, Value
 from ..const import API_KEY_SET_REGISTER
 from ..exceptions import PelletStoveResponseError
@@ -77,21 +78,35 @@ DIAGNOSTIC_REGISTERS = (LAST_ALARM, TOTAL_HOURS, PARTIAL_HOURS, IGNITION_COUNT)
 REGISTERS = COMMON_REGISTERS + PREFERENCE_REGISTERS + DIAGNOSTIC_REGISTERS
 
 
+RAM_EEP_MICRONOVA = Profile(
+    name="ram_eep_micronova",
+    dialect="ram_eep",
+    status=PowerState,
+    power_state=POWER_STATE,
+    target_temperature=TARGET_TEMPERATURE,
+    power_level=POWER_LEVEL,
+    state_registers=COMMON_REGISTERS + PREFERENCE_REGISTERS,
+    diagnostic_registers=DIAGNOSTIC_REGISTERS,
+    # Not established for this dialect yet (the toggle, or key=025?).
+    alarm_clear_request=None,
+    source="aiopelletstove 1.x register map",
+    verified_on="the aiopelletstove 1.x author's stove (model not documented)",
+)
+
+
 class RamEepDialect:
     """Micronova RAM/EEPROM registers, as served by the module."""
 
     name = "ram_eep"
-    power_state = POWER_STATE
-    target_temperature = TARGET_TEMPERATURE
-    power_level = POWER_LEVEL
-    room_fan: Register | None = None
-    # Not established for this dialect yet (the toggle, or key=025?).
-    alarm_clear_request: Mapping[str, str] | None = None
+    profiles: tuple[Profile, ...] = (RAM_EEP_MICRONOVA,)
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("ram"), list) or isinstance(
             payload.get("eep"), list
         )
+
+    def select_profile(self, payload: Mapping[str, object]) -> Profile:
+        return RAM_EEP_MICRONOVA
 
     def parse_registers(
         self, payload: Mapping[str, object], category: int
@@ -121,24 +136,20 @@ class RamEepDialect:
             "value": str(raw),
         }
 
-    def state_registers(self, include_diagnostics: bool) -> tuple[Register, ...]:
-        regs = COMMON_REGISTERS + PREFERENCE_REGISTERS
-        return regs + DIAGNOSTIC_REGISTERS if include_diagnostics else regs
-
     def build_state(
-        self, values: Mapping[str, Value], include_diagnostics: bool
+        self, profile: Profile, values: Mapping[str, Value], include_diagnostics: bool
     ) -> StoveState:
-        power_state = PowerState(int(values["power_state"]))
+        power_state = profile.status(int(values[profile.power_state.name]))
         fan2, fan3 = unpack_fans(int(values["fan_regulation"]))
-        off = power_state == PowerState.OFF or not power_state.is_known
+        off = power_state.is_off or not power_state.is_known
         return StoveState(
             air_temperature=float(values["air_temperature"]),
             flue_temperature=0 if off else int(values["flue_temperature"]),
             power_state=power_state,
             current_power=0 if off else int(values["current_power"]),
             fan_speed=0 if off else int(values["fan_speed"]),
-            target_temperature=float(values["target_temperature"]),
-            power_level=int(values["power_level"]),
+            target_temperature=float(values[profile.target_temperature.name]),
+            power_level=int(values[profile.power_level.name]),
             standby_mode=bool(values["standby_mode"]),
             buzzer=bool(values["buzzer"]),
             enable_fan=bool(values["enable_fan"]),

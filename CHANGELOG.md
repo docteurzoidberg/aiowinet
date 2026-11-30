@@ -18,6 +18,17 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
   Fontica 8 with module firmware 0.42; request bodies are identical to the module's
   own web application. The status category is read last. An answer for
   another category than the one asked for is rejected.
+- Profiles: the register map of one kind of stove board, as data (`Profile`,
+  `PROFILES`), separate from the dialect (the shape of the answers). The
+  existing maps become the `ram_eep_micronova` and `params_model1` profiles,
+  chosen automatically; `PelletStove(profile=...)` forces one by name or takes
+  a profile built by the caller, to try a new stove without a new release.
+- `StoveStatus` and `Activity`: each profile has its own status table, whose
+  codes map to a common activity; `PowerState` is the Micronova table. Power
+  commands and the guard reason on activities, so that boards with another
+  numbering need no change in the client. A start is now also confirmed by
+  ashpan cleaning (activity "on"), not only by the lighting and running
+  statuses.
 - Documentation of the formats not implemented yet, with what other projects
   report about them: `aiopelletstove.dialects.registers` (Thermorossi stoves;
   recognised, and named in `PelletStoveUnsupportedDialectError`) and
@@ -79,6 +90,12 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
   do not have them. The RAM/EEPROM dialect always sets them.
 - A client that does not know its dialect yet reads category 2 before its
   first write, to recognise it.
+- **Breaking:** `StoveState.power_state` and `PowerCommandOutcome.state` are
+  typed `StoveStatus`, the base of every status table; with the existing
+  profiles they are still `PowerState` members. Dialect objects no longer carry
+  registers (`power_state`, `target_temperature`, `power_level`, `room_fan`,
+  `alarm_clear_request`, `state_registers`): profiles do, and `build_state`
+  takes the profile.
 - Development: every test runs against the fake modules of
   `aiopelletstove.testing` instead of aioresponses, which does not support
   aiohttp 3.14 (pnuckowski/aioresponses#289). The development extra no longer

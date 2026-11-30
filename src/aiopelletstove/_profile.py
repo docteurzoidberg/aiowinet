@@ -1,0 +1,56 @@
+"""Stove profiles: what the registers of one kind of stove board mean."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+from ._register import Register
+from .models import StoveAlarm, StoveStatus
+
+
+@dataclass(frozen=True)
+class Profile:
+    """The register map of one kind of stove board, as data.
+
+    A dialect is the shape of the module's answers; a profile says what the
+    registers mean within that dialect: which register holds what, at which
+    scale, which status table and which alarms apply. Several profiles can
+    share a dialect. Applications may build their own profile to try a stove
+    the library does not know yet, then propose it upstream.
+
+    Registers are named after the ``StoveState`` fields they fill; a field
+    with no register is ``None`` in the state.
+    """
+
+    name: str
+    # Name of the dialect whose answers this profile reads.
+    dialect: str
+    status: type[StoveStatus]
+    power_state: Register
+    target_temperature: Register
+    power_level: Register
+    # Registers read by ``async_get_state``, in reading order.
+    state_registers: tuple[Register, ...]
+    # Slow counters, read only when diagnostics are requested.
+    diagnostic_registers: tuple[Register, ...] = ()
+    room_fan: Register | None = None
+    # Register holding alarm bits, and the alarm of each bit, lowest first.
+    alarm_bits: Register | None = None
+    alarm_names: tuple[StoveAlarm, ...] = ()
+    # Request that clears an alarm (the stove then shuts down), if known.
+    alarm_clear_request: Mapping[str, str] | None = field(default=None, compare=False)
+    # Where the map comes from, and on which hardware it was verified, if any.
+    source: str = ""
+    verified_on: str = ""
+
+    @property
+    def experimental(self) -> bool:
+        """True while no real stove has confirmed the map."""
+        return not self.verified_on
+
+    def decode_alarms(self, status: StoveStatus, bits: int) -> frozenset[StoveAlarm]:
+        """Alarms set in the alarm register; it means nothing outside alarms."""
+        if not status.is_alarm:
+            return frozenset()
+        return frozenset(
+            name for bit, name in enumerate(self.alarm_names) if bits & (1 << bit)
+        )

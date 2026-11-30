@@ -1,6 +1,8 @@
 """Async pellet stove register client."""
 
+from ._profile import Profile
 from .client import DEFAULT_POWER_GUARD, PelletStove
+from .dialects import PROFILES
 from .exceptions import (
     PelletStoveConnectionError,
     PelletStoveError,
@@ -14,7 +16,9 @@ from .exceptions import (
 )
 from .models import (
     ALARM_STATES,
+    BLOCKED_ACTIVITIES,
     TOGGLE_BLOCKED_STATES,
+    Activity,
     FanRegulation,
     ModuleInfo,
     PowerCommandOutcome,
@@ -22,13 +26,17 @@ from .models import (
     PowerState,
     StoveAlarm,
     StoveState,
+    StoveStatus,
 )
 from .registers import Register
 
 __all__ = [
     "ALARM_STATES",
+    "BLOCKED_ACTIVITIES",
     "DEFAULT_POWER_GUARD",
+    "PROFILES",
     "TOGGLE_BLOCKED_STATES",
+    "Activity",
     "FanRegulation",
     "ModuleInfo",
     "PelletStove",
@@ -44,7 +52,9 @@ __all__ = [
     "PowerCommandOutcome",
     "PowerResult",
     "PowerState",
+    "Profile",
     "Register",
     "StoveAlarm",
     "StoveState",
+    "StoveStatus",
 ]
