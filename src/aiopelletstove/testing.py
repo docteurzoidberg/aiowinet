@@ -22,6 +22,7 @@ status appears a minute or more later: tests set ``power_state`` themselves.
 import asyncio
 import copy
 import json
+from collections.abc import Awaitable, Callable
 from typing import Any, Self
 from urllib.parse import parse_qsl
 
@@ -90,9 +91,14 @@ class FakeStove:
       append the start of another HTTP response.
     - ``wrong_category``: answer every register read for another category.
     - ``module_status``: answer to ``/ajax/get-status``.
+    - ``responder``: an async callable ``(request, fields)`` called first for
+      every request; it may wait, change the fake, return its own response,
+      or call ``drop(request)`` to close the connection without answering.
+      Returning ``None`` lets the fake answer as usual.
 
     Attributes a test may read: ``requests`` (decoded form fields), ``bodies``
-    (raw request bodies), ``in_flight`` and ``peak`` (concurrent requests).
+    (raw request bodies), ``timings`` (``(key, received, answered)`` in event
+    loop time), ``in_flight`` and ``peak`` (concurrent requests).
     """
 
     def __init__(self, frames: Any) -> None:
@@ -106,6 +112,11 @@ class FakeStove:
         self.trailing_data = ""
         self.wrong_category = False
         self.module_status: dict[str, Any] = dict(MODULE_STATUS)
+        self.responder: (
+            Callable[[web.Request, dict[str, str]], Awaitable[web.Response | None]]
+            | None
+        ) = None
+        self.timings: list[tuple[str, float, float]] = []
         self.in_flight = 0
         self.peak = 0
         self.port = 0
@@ -116,6 +127,13 @@ class FakeStove:
     def host(self) -> str:
         """``host:port`` to give to ``PelletStove``."""
         return f"127.0.0.1:{self.port}"
+
+    @staticmethod
+    def drop(request: web.Request) -> web.Response:
+        """Close the connection without answering (for ``responder``)."""
+        if request.transport is not None:
+            request.transport.close()
+        return web.Response()
 
     def freeze(self) -> None:
         """Keep answering the current values, as a module serving stale data."""
@@ -142,6 +160,8 @@ class FakeStove:
         raise NotImplementedError
 
     async def _handle(self, request: web.Request) -> web.Response:
+        loop = asyncio.get_running_loop()
+        received = loop.time()
         body = await request.text()
         self.bodies.append(body)
         data = dict(parse_qsl(body))
@@ -150,6 +170,10 @@ class FakeStove:
         self.peak = max(self.peak, self.in_flight)
         try:
             await asyncio.sleep(self.delay)
+            if self.responder is not None:
+                custom = await self.responder(request, data)
+                if custom is not None:
+                    return custom
             if self.status != 200:
                 return web.Response(status=self.status)
             if self.body is not None:
@@ -163,6 +187,7 @@ class FakeStove:
             )
         finally:
             self.in_flight -= 1
+            self.timings.append((data.get("key", ""), received, loop.time()))
 
     def _answer(self, data: dict[str, str]) -> str:
         key = data.get("key")

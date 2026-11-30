@@ -1,7 +1,7 @@
 """Transport tests against a real HTTP server.
 
-These tests use no HTTP mock, so they run with every supported aiohttp
-version, including 3.14 which aioresponses does not support yet.
+These tests use no HTTP mock: the fake module of aiopelletstove.testing runs
+the real aiohttp client stack, HTTP framing included.
 """
 
 import asyncio

@@ -74,6 +74,11 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
   do not have them. The RAM/EEPROM dialect always sets them.
 - A client that does not know its dialect yet reads category 2 before its
   first write, to recognise it.
+- Development: every test runs against the fake modules of
+  `aiopelletstove.testing` instead of aioresponses, which does not support
+  aiohttp 3.14 (pnuckowski/aioresponses#289). The development extra no longer
+  holds aiohttp below 3.14, so CI tests the aiohttp version Home Assistant
+  ships.
 - An HTTP error status (4xx or 5xx) now raises `PelletStoveResponseError`
   instead of `PelletStoveConnectionError`, with the status in the message. The
   stove was reached and answered; only transport failures and timeouts remain
