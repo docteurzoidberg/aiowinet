@@ -5,7 +5,7 @@ import logging
 
 import pytest
 
-from aiopelletstove import (
+from aiowinet import (
     PelletStove,
     PelletStovePowerOutcomeUnknownError,
     PelletStoveRejectedError,
@@ -78,7 +78,7 @@ async def test_guard_is_released_after_power_guard_seconds(stove_server, caplog)
     async with PelletStove(stove_server.host, power_guard=0.05) as stove:
         await stove.async_set_power(True)
         await asyncio.sleep(0.1)
-        with caplog.at_level(logging.WARNING, logger="aiopelletstove.client"):
+        with caplog.at_level(logging.WARNING, logger="aiowinet.client"):
             assert (await stove.async_set_power(True)).result == PowerResult.TOGGLED
     assert "unconfirmed" in caplog.text
     assert toggles(stove_server) == 2
@@ -114,7 +114,7 @@ async def test_rejected_toggle_clears_the_guard(stove_server):
 
 @pytest.mark.parametrize("value", [0, -1.0])
 def test_power_guard_must_be_positive(value):
-    from aiopelletstove import PelletStoveValueError
+    from aiowinet import PelletStoveValueError
 
     with pytest.raises(PelletStoveValueError):
         PelletStove("stove.example", power_guard=value)

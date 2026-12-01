@@ -4,7 +4,7 @@ import dataclasses
 
 import pytest
 
-from aiopelletstove import (
+from aiowinet import (
     PROFILES,
     Activity,
     PelletStove,
@@ -13,7 +13,7 @@ from aiopelletstove import (
     PowerResult,
     PowerState,
 )
-from aiopelletstove.dialects import params as p
+from aiowinet.dialects import params as p
 
 
 async def test_profile_is_chosen_with_the_dialect(stove_server, params_server):

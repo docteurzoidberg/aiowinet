@@ -2,10 +2,10 @@ from dataclasses import replace
 
 import pytest
 
-from aiopelletstove import PelletStoveReadOnlyError, PelletStoveValueError
-from aiopelletstove import registers as r
-from aiopelletstove.models import FanRegulation
-from aiopelletstove.registers import decode, encode, pack_fans, unpack_fans
+from aiowinet import PelletStoveReadOnlyError, PelletStoveValueError
+from aiowinet import registers as r
+from aiowinet.models import FanRegulation
+from aiowinet.registers import decode, encode, pack_fans, unpack_fans
 
 
 @pytest.mark.parametrize(

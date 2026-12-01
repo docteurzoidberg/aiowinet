@@ -1,6 +1,6 @@
 import pytest
 
-from aiopelletstove.testing import (
+from aiowinet.testing import (
     FakeParamsStove,
     FakeRamEepStove,
     FakeRegistersStove,

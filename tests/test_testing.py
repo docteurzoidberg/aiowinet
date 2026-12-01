@@ -1,16 +1,16 @@
-"""The fake modules shipped in aiopelletstove.testing."""
+"""The fake modules shipped in aiowinet.testing."""
 
 import asyncio
 
 import pytest
 
-from aiopelletstove import (
+from aiowinet import (
     PelletStove,
     PelletStoveRejectedError,
     PelletStoveResponseError,
     PowerState,
 )
-from aiopelletstove.testing import FakeParamsStove, FakeRamEepStove
+from aiowinet.testing import FakeParamsStove, FakeRamEepStove
 
 
 @pytest.mark.parametrize(

@@ -361,7 +361,7 @@ class FakeRegistersStove(FakeStove):
     """A module answering in the "registers" dialect (Thermorossi boards).
 
     The register map comes from other projects, not from a real stove seen
-    through this library: see ``aiopelletstove.dialects.registers``.
+    through this library: see ``aiowinet.dialects.registers``.
     """
 
     def __init__(self, frames: dict[int, list[list[int]]] | None = None):

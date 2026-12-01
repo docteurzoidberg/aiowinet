@@ -4,8 +4,8 @@ import asyncio
 
 import pytest
 
-from aiopelletstove import PelletStoveConnectionError
-from aiopelletstove.discovery import (
+from aiowinet import PelletStoveConnectionError
+from aiowinet.discovery import (
     DiscoveredModule,
     async_discover,
     async_get_module_id,

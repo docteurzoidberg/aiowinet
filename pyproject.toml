@@ -3,14 +3,29 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "aiopelletstove"
-version = "2.0.0.dev2"
-description = "Async register protocol client for Wi-Fi pellet stoves"
+name = "aiowinet"
+version = "0.1.0"
+description = "Async client for pellet stoves with a WiNET Control Wi-Fi module"
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-authors = [{name = "Voluzi"}]
+authors = [{name = "DrZoid"}, {name = "Voluzi"}]
+keywords = ["winet", "pellet stove", "micronova", "home assistant", "asyncio"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Framework :: AsyncIO",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Home Automation",
+    "Typing :: Typed",
+]
 dependencies = ["aiohttp>=3.9,<4"]
+
+[project.urls]
+Homepage = "https://github.com/docteurzoidberg/aiowinet"
+Changelog = "https://github.com/docteurzoidberg/aiowinet/blob/main/CHANGELOG.md"
+Issues = "https://github.com/docteurzoidberg/aiowinet/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "mypy>=1.13", "ruff>=0.9", "build>=1.2"]

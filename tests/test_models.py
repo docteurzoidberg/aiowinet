@@ -1,6 +1,6 @@
 import pytest
 
-from aiopelletstove import PowerState
+from aiowinet import PowerState
 
 
 @pytest.mark.parametrize(

@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 10
     environment:
       name: pypi
-      url: https://pypi.org/p/aiopelletstove
+      url: https://pypi.org/p/aiowinet
     permissions:
       id-token: write
     steps:

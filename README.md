@@ -1,9 +1,9 @@
-# aiopelletstove
+# aiowinet
 
-[![PyPI version](https://img.shields.io/pypi/v/aiopelletstove)](https://pypi.org/project/aiopelletstove/)
-[![Python versions](https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB)](https://pypi.org/project/aiopelletstove/)
-[![Latest GitHub release](https://img.shields.io/github/v/release/voluzi/aiopelletstove)](https://github.com/voluzi/aiopelletstove/releases/latest)
-[![CI](https://github.com/voluzi/aiopelletstove/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/voluzi/aiopelletstove/actions/workflows/ci.yml)
+[![PyPI version](https://img.shields.io/pypi/v/aiowinet)](https://pypi.org/project/aiowinet/)
+[![Python versions](https://img.shields.io/badge/Python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-3776AB)](https://pypi.org/project/aiowinet/)
+[![Latest GitHub release](https://img.shields.io/github/v/release/docteurzoidberg/aiowinet)](https://github.com/docteurzoidberg/aiowinet/releases/latest)
+[![CI](https://github.com/docteurzoidberg/aiowinet/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/docteurzoidberg/aiowinet/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A typed asyncio client for reading and controlling Wi-Fi pellet stoves over
@@ -12,13 +12,20 @@ speaks three of the module's answer formats ("dialects"): RAM/EEPROM
 addresses (`ram_eep`), parameter lists (`params`) and register lists
 (`registers`, experimental); see [which profile for which stove](#profiles).
 What is known about the local REST `/api` of some firmwares is documented in
-`aiopelletstove.dialects.rest_api`. Read a complete stove state, write
+`aiowinet.dialects.rest_api`. Read a complete stove state, write
 individual settings, or use the higher level power and fan controls.
+
+
+## Origin
+
+aiowinet started as a fork of [aiopelletstove](https://github.com/voluzi/aiopelletstove) by Voluzi (MIT), which
+spoke the RAM/EEPROM dialect of Micronova boards. It adds the other answer formats of WiNET Control modules, stove
+profiles, discovery and the module identifier. The `ram_eep_micronova` profile keeps the aiopelletstove 1.x map.
 
 ## Install
 
 ```sh
-python -m pip install aiopelletstove
+python -m pip install aiowinet
 ```
 
 ## Quick start
@@ -30,7 +37,7 @@ running the example.
 import asyncio
 import os
 
-from aiopelletstove import PelletStove, StoveState
+from aiowinet import PelletStove, StoveState
 
 
 async def read_stove() -> StoveState:
@@ -65,7 +72,7 @@ print(f"Power state: {state.power_state.label}")
 | `async_close()` | Close the client-owned session. The async context manager also closes it. |
 
 Register definitions and encoding helpers live in
-[`aiopelletstove.registers`](src/aiopelletstove/registers.py).
+[`aiowinet.registers`](src/aiowinet/registers.py).
 The caller remains responsible for an injected `aiohttp.ClientSession`.
 Each client sends one request at a time, with an idle gap of at least 100 ms
 after a read and 150 ms after a write or power toggle. Polling cannot interrupt
@@ -90,7 +97,7 @@ identifier does not change with the IP address or the module name, so it can
 identify a stove, and find it again after its address changed:
 
 ```python
-from aiopelletstove import async_discover, async_get_module_id
+from aiowinet import async_discover, async_get_module_id
 
 modules = await async_discover()  # broadcast, listens 2 s
 # [DiscoveredModule(host='192.168.1.40', module_id='WINET-0A1B2C3D')]
@@ -142,12 +149,12 @@ upstream.
 
 ## Testing your code
 
-`aiopelletstove.testing` serves fake modules over real HTTP on a local port,
+`aiowinet.testing` serves fake modules over real HTTP on a local port,
 so integration tests run the real client stack without a stove:
 
 ```python
-from aiopelletstove import PelletStove
-from aiopelletstove.testing import FakeParamsStove
+from aiowinet import PelletStove
+from aiowinet.testing import FakeParamsStove
 
 
 async def test_reads_the_stove() -> None:

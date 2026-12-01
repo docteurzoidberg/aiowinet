@@ -1,7 +1,7 @@
 """Register definitions and pure encoding helpers.
 
-Kept for compatibility: the generic helpers live in ``aiopelletstove._register``
-and the ram/eep register map in ``aiopelletstove.dialects.ram_eep``.
+Kept for compatibility: the generic helpers live in ``aiowinet._register``
+and the ram/eep register map in ``aiowinet.dialects.ram_eep``.
 Names this module imported in version 1.x stay importable from it.
 """
 

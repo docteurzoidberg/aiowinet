@@ -1,7 +1,7 @@
 """Client behaviour against a fake RAM/EEPROM module served over real HTTP.
 
 These tests were written for aioresponses first; they now run against
-aiopelletstove.testing, with the same names and intent.
+aiowinet.testing, with the same names and intent.
 """
 
 import asyncio
@@ -11,7 +11,7 @@ import aiohttp
 import pytest
 from aiohttp import web
 
-from aiopelletstove import (
+from aiowinet import (
     PelletStove,
     PelletStoveConnectionError,
     PelletStovePowerOutcomeUnknownError,
@@ -21,8 +21,8 @@ from aiopelletstove import (
     PowerResult,
     PowerState,
 )
-from aiopelletstove import registers as r
-from aiopelletstove.testing import FakeStove
+from aiowinet import registers as r
+from aiowinet.testing import FakeStove
 
 
 def keys(fake):
@@ -48,6 +48,16 @@ async def test_state_uses_one_request_per_category(stove_server):
     assert stove_server.requests == [
         {"key": "020", "category": str(cat)} for cat in (2, 11, 5)
     ]
+
+
+async def test_status_category_is_read_last_on_later_polls(stove_server):
+    """The status category comes last, so the status is as fresh as possible."""
+    async with PelletStove(stove_server.host) as stove:
+        await stove.async_get_state()
+        stove_server.requests.clear()
+        await stove.async_get_state()
+        await stove.async_get_state(include_diagnostics=False)
+    assert keys(stove_server) == [("020", cat) for cat in ("11", "5", "2", "11", "2")]
 
 
 async def test_concurrent_poll_power_and_write_never_overlap(stove_server):

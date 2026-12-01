@@ -2,7 +2,7 @@
 
 import pytest
 
-from aiopelletstove import (
+from aiowinet import (
     PelletStove,
     PelletStovePowerOutcomeUnknownError,
     PelletStoveRejectedError,

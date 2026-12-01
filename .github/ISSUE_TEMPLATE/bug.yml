@@ -1,11 +1,11 @@
 name: Bug report
-description: Report a reproducible problem with aiopelletstove.
+description: Report a reproducible problem with aiowinet.
 body:
   - type: input
     id: versions
     attributes:
       label: Versions
-      description: Include the aiopelletstove version and the Python version and operating system.
+      description: Include the aiowinet version and the Python version and operating system.
     validations:
       required: true
   - type: input

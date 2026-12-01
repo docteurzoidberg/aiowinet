@@ -2,7 +2,7 @@
 
 import pytest
 
-from aiopelletstove import (
+from aiowinet import (
     Activity,
     PelletStove,
     PelletStoveRejectedError,
@@ -12,7 +12,7 @@ from aiopelletstove import (
     PowerState,
     StoveAlarm,
 )
-from aiopelletstove.dialects import THERMOROSSI, ThermorossiStatus
+from aiowinet.dialects import THERMOROSSI, ThermorossiStatus
 
 
 async def test_state(registers_server):

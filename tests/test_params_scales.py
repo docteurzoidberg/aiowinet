@@ -2,7 +2,7 @@
 
 import pytest
 
-from aiopelletstove import PROFILES, PelletStove, PelletStoveValueError
+from aiowinet import PROFILES, PelletStove, PelletStoveValueError
 
 
 async def test_firmware_042_keeps_the_profile_scales(params_server):

@@ -4,7 +4,7 @@ from collections.abc import Mapping
 
 import pytest
 
-from aiopelletstove import (
+from aiowinet import (
     PelletStove,
     PelletStoveUnsupportedDialectError,
     PelletStoveUnsupportedError,
@@ -13,9 +13,9 @@ from aiopelletstove import (
     Profile,
     StoveState,
 )
-from aiopelletstove import registers as r
-from aiopelletstove.dialects import DIALECTS
-from aiopelletstove.dialects.base import RegisterKey
+from aiowinet import registers as r
+from aiowinet.dialects import DIALECTS
+from aiowinet.dialects.base import RegisterKey
 
 
 async def test_dialect_is_detected_on_first_read(stove_server):

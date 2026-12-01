@@ -4,13 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-01
 
-The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
+First release under the name **aiowinet** (`pip install aiowinet`, `import aiowinet`), a fork
+of aiopelletstove 1.1.0. Changes since aiopelletstove 1.1.0 are listed below; the breaking ones
+are marked **Breaking**.
+
+Not included yet from aiopelletstove 1.2.0: reading each category twice with a settle delay,
+and the cache of preferences and diagnostics. They are planned with a measurement of how WiNET
+modules refresh their categories, for every dialect. The status category is read last, as in
+1.2.0.
 
 ### Added
 
-- The `params` dialect (`aiopelletstove.dialects.params`), spoken by WiNET
+- The `params` dialect (`aiowinet.dialects.params`), spoken by WiNET
   modules of Invicta, Ravelli, Piazzetta and other stoves: room temperature,
   status, set point in half degrees, power level, stand-by mode, buzzer, room
   fan in percent, and the alarms decoded from register 3 (`StoveAlarm`,
@@ -34,7 +41,7 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
   (MIT). Reads the status (`ThermorossiStatus`, its own 0-9 table), set point,
   room temperature (`None` without a room probe), power level, fan level, flue
   temperature, low pellets and 17 alarms over registers 8 and 9.
-  `FakeRegistersStove` in `aiopelletstove.testing`.
+  `FakeRegistersStove` in `aiowinet.testing`.
 - `PowerSwitch`: boards with an absolute on/off command instead of the toggle.
   Thermorossi boards write `0x5A00` (on) or `0xA500` (off) to register 1, as
   thermorossi-ha does; turning off also clears an alarm, so
@@ -57,9 +64,9 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
 - `StoveState.fan_level` and `StoveState.low_pellets`; `StoveAlarm` gains the
   Thermorossi alarms and `UNKNOWN`, reported for a set bit a profile does not
   name.
-- `aiopelletstove.dialects.rest_api` documents the local REST `/api` of some
+- `aiowinet.dialects.rest_api` documents the local REST `/api` of some
   firmwares (a separate transport, not served by firmware 0.42).
-- `aiopelletstove.testing`: fake RAM/EEPROM and `params` modules served over
+- `aiowinet.testing`: fake RAM/EEPROM and `params` modules served over
   real HTTP, for tests of the library and of the applications that use it.
   They record requests and reproduce quirks of real modules: stray data after
   the JSON body, an answer for another category, stale values, slow answers,
@@ -100,9 +107,9 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
   second toggle cancels the first.
 - `PelletStoveUnsupportedError` for operations a dialect does not have, such
   as the fan regulation outside the RAM/EEPROM dialect.
-- `aiopelletstove.dialects`: the answer format of the module ("dialect") is now
+- `aiowinet.dialects`: the answer format of the module ("dialect") is now
   a separate layer. The current RAM/EEPROM register map moves to
-  `aiopelletstove.dialects.ram_eep`; `aiopelletstove.registers` still exports
+  `aiowinet.dialects.ram_eep`; `aiowinet.registers` still exports
   every name it exported before, so existing imports keep working. This
   prepares support for the other formats spoken by WiNET modules.
 - `Register.raw_check`, an optional check on the raw value to write, used by
@@ -110,6 +117,8 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
 
 ### Changed
 
+- `async_get_state` reads the category of the status last (from the second call: the
+  first one reuses the category read to detect the dialect).
 - **Breaking:** `StoveState.target_temperature` is a `float`: other dialects
   set it in half degrees.
 - **Breaking:** `StoveState.flue_temperature`, `current_power`, `fan_speed`,
@@ -126,7 +135,7 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
   `alarm_clear_request`, `state_registers`): profiles do, and `build_state`
   takes the profile.
 - Development: every test runs against the fake modules of
-  `aiopelletstove.testing` instead of aioresponses, which does not support
+  `aiowinet.testing` instead of aioresponses, which does not support
   aiohttp 3.14 (pnuckowski/aioresponses#289). The development extra no longer
   holds aiohttp below 3.14, so CI tests the aiohttp version Home Assistant
   ships.
@@ -171,5 +180,6 @@ The next release is 2.0.0: it contains breaking changes, marked **Breaking**.
   reading is outside the usual range. Writes still validate their inputs.
 - Block absolute power toggles for unknown power states and zero stale readings.
 
+[0.1.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.1.0
 [1.1.0]: https://github.com/voluzi/aiopelletstove/tree/v1.1.0
 [1.0.0]: https://github.com/voluzi/aiopelletstove/tree/v1.0.0

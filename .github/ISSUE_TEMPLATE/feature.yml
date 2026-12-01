@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an improvement to aiopelletstove.
+description: Suggest an improvement to aiowinet.
 body:
   - type: textarea
     id: use-case

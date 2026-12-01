@@ -599,11 +599,19 @@ class PelletStove:
             )
 
     async def async_get_state(self, *, include_diagnostics: bool = True) -> StoveState:
-        """Fetch common/preferences and optionally the slow diagnostic counters."""
+        """Fetch common/preferences and optionally the slow diagnostic counters.
+
+        The category of the status is read last, so that the status is as fresh
+        as possible: modules refresh from the stove board the categories they are
+        asked for, and may serve stale values for the others.
+        """
         async with self._request_lock:
             dialect, profile, fetched = await self._dialect_unlocked()
         regs = profile.state_registers
         if include_diagnostics:
             regs += profile.diagnostic_registers
+        status_category = profile.power_state.category
+        # On the first call, the category read to detect the dialect is reused.
+        regs = tuple(sorted(regs, key=lambda reg: reg.category == status_category))
         values = await self._read_many(regs, fetched)
         return dialect.build_state(profile, values, include_diagnostics)

@@ -2,7 +2,7 @@
 
 import pytest
 
-from aiopelletstove import (
+from aiowinet import (
     PelletStove,
     PelletStoveResponseError,
     PelletStoveUnsupportedError,
@@ -11,7 +11,7 @@ from aiopelletstove import (
     PowerState,
     StoveAlarm,
 )
-from aiopelletstove.dialects import params as p
+from aiowinet.dialects import params as p
 
 
 async def test_state(params_server):

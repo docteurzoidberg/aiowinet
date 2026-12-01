@@ -1,6 +1,6 @@
-# Contributing to aiopelletstove
+# Contributing to aiowinet
 
-[Search existing issues](https://github.com/voluzi/aiopelletstove/issues) before starting. For a
+[Search existing issues](https://github.com/docteurzoidberg/aiowinet/issues) before starting. For a
 new bug, include the software versions, the device model and firmware if
 relevant, and a minimal reproduction. See [SECURITY.md](SECURITY.md) for
 vulnerability reports.
@@ -21,7 +21,7 @@ python -m build
 ```
 
 Tests use synthetic protocol traffic; no physical device is needed. They run
-against the fake modules of `aiopelletstove.testing`, served over real HTTP on
+against the fake modules of `aiowinet.testing`, served over real HTTP on
 a local port, so they also cover HTTP framing and work with every aiohttp
 version.
 

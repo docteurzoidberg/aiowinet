@@ -1,6 +1,6 @@
 """Transport tests against a real HTTP server.
 
-These tests use no HTTP mock: the fake module of aiopelletstove.testing runs
+These tests use no HTTP mock: the fake module of aiowinet.testing runs
 the real aiohttp client stack, HTTP framing included.
 """
 
@@ -10,7 +10,7 @@ import socket
 import aiohttp
 import pytest
 
-from aiopelletstove import (
+from aiowinet import (
     PelletStove,
     PelletStoveConnectionError,
     PelletStovePowerOutcomeUnknownError,
@@ -19,7 +19,7 @@ from aiopelletstove import (
     PowerResult,
     PowerState,
 )
-from aiopelletstove import registers as r
+from aiowinet import registers as r
 
 
 async def test_state_over_http(stove_server):

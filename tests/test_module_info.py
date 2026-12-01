@@ -2,7 +2,7 @@
 
 import pytest
 
-from aiopelletstove import ModuleInfo, PelletStove, PelletStoveResponseError
+from aiowinet import ModuleInfo, PelletStove, PelletStoveResponseError
 
 
 async def test_module_info(params_server):

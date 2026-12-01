@@ -89,8 +89,8 @@ RAM_EEP_MICRONOVA = Profile(
     diagnostic_registers=DIAGNOSTIC_REGISTERS,
     # Not established for this dialect yet (the toggle, or key=025?).
     alarm_clear_request=None,
-    source="aiopelletstove 1.x register map",
-    verified_on="the aiopelletstove 1.x author's stove (model not documented)",
+    source="aiowinet 1.x register map",
+    verified_on="the aiowinet 1.x author's stove (model not documented)",
 )
 
 
