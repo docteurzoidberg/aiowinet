@@ -563,6 +563,22 @@ class PelletStove:
             )
         )
 
+    async def async_set_standby_mode(self, enabled: bool) -> bool:
+        """Enable or disable the stand-by mode and return the readback.
+
+        In stand-by mode the stove turns itself off when the room is warm enough
+        and lights again when it cools down; while it waits to light again, it
+        refuses the power toggle. Without it, the stove keeps burning at its
+        lowest power above the set point.
+        """
+        if not isinstance(enabled, bool):
+            raise PelletStoveValueError("Stand-by mode must be True or False")
+        return bool(
+            await self._write_dialect_register(
+                lambda p: p.standby_mode, "Stand-by mode", enabled
+            )
+        )
+
     async def async_set_fan_level(self, level: int) -> int:
         """Set the room fan level (Thermorossi: 1 to 6) and return the readback."""
         return int(

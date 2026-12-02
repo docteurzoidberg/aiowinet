@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aiowinet"
-version = "0.1.0"
+version = "0.2.0"
 description = "Async client for pellet stoves with a WiNET Control Wi-Fi module"
 readme = "README.md"
 requires-python = ">=3.11"

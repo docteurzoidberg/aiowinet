@@ -45,6 +45,9 @@ class Profile:
     # Slow counters, read only when diagnostics are requested.
     diagnostic_registers: tuple[Register, ...] = ()
     room_fan: Register | None = None
+    # Stand-by mode: the stove turns itself off above the set point and lights
+    # again below it. Writable through ``async_set_standby_mode``.
+    standby_mode: Register | None = None
     fan_level: Register | None = None
     # Register holding alarm bits, and the alarm of each bit, lowest first.
     alarm_bits: Register | None = None

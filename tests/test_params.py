@@ -138,6 +138,27 @@ async def test_set_room_fan_in_steps_of_five_percent(params_server):
     }
 
 
+async def test_set_standby_mode(params_server):
+    async with PelletStove(params_server.host) as stove:
+        assert await stove.async_set_standby_mode(False) is False
+        assert (await stove.async_get_state()).standby_mode is False
+        assert await stove.async_set_standby_mode(True) is True
+        with pytest.raises(PelletStoveValueError):
+            await stove.async_set_standby_mode(1)  # type: ignore[arg-type]
+    assert params_server.requests[1] == {
+        "key": "002",
+        "memory": "1",
+        "regId": "52",
+        "value": "0",
+    }
+
+
+async def test_standby_mode_does_not_exist_in_ram_eep(stove_server):
+    async with PelletStove(stove_server.host) as stove:
+        with pytest.raises(PelletStoveUnsupportedError):
+            await stove.async_set_standby_mode(True)
+
+
 async def test_fan_regulation_does_not_exist(params_server):
     async with PelletStove(params_server.host) as stove:
         await stove.async_get_state()

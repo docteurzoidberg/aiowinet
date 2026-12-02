@@ -59,6 +59,7 @@ print(f"Power state: {state.power_state.label}")
 | `dialect`, `profile` | Name of the dialect the stove speaks (`"ram_eep"`, `"params"` or `"registers"`), and the `Profile` it is read with, or `None` before the first read. |
 | `async_set_target_temperature(value)`, `async_set_power_level(level)` | Set the room set point (whole degrees in `ram_eep`, half degrees in `params`) or the power level, and return the readback. |
 | `async_set_room_fan(percent)` | Set the room fan from 50 to 100 % in steps of 5 (`params_model1`). |
+| `async_set_standby_mode(enabled)` | Enable or disable the stand-by mode (the stove turns itself off above the set point and lights again below it) and return the readback (`params_model1`). |
 | `async_set_fan_level(level)` | Set the room fan level from 1 to 6 (`thermorossi`). |
 | `async_get_state(include_diagnostics=True)` | Read common status and preferences into an immutable `StoveState`. Set `include_diagnostics=False` to skip alarm and usage counters; those fields will be `None`. |
 | `async_read(register)`, `async_read_many(registers)` | Read and decode registers. Batch reads issue one request per register category. |

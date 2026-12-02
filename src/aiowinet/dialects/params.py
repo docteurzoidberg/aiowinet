@@ -76,6 +76,7 @@ PARAMS_MODEL1 = Profile(
     power_level=POWER_LEVEL,
     state_registers=REGISTERS,
     room_fan=ROOM_FAN,
+    standby_mode=STANDBY_MODE,
     alarm_bits=ALARM_BITS,
     alarm_names=ALARM_BIT_NAMES,
     # The power toggle: in alarm it clears the alarm and starts the final

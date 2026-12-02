@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-02
+
+### Added
+
+- `async_set_standby_mode(enabled)` and `Profile.standby_mode`: enable or disable the
+  stand-by mode (register 52 of `params_model1`, written like the module's own web
+  application; verified on an Invicta Fontica 8 with module firmware 0.42).
+
 ## [0.1.0] - 2026-12-01
 
 First release under the name **aiowinet** (`pip install aiowinet`, `import aiowinet`), a fork
@@ -180,6 +188,7 @@ modules refresh their categories, for every dialect. The status category is read
   reading is outside the usual range. Writes still validate their inputs.
 - Block absolute power toggles for unknown power states and zero stale readings.
 
+[0.2.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.2.0
 [0.1.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.1.0
 [1.1.0]: https://github.com/voluzi/aiopelletstove/tree/v1.1.0
 [1.0.0]: https://github.com/voluzi/aiopelletstove/tree/v1.0.0
