@@ -165,14 +165,38 @@ async def test_reads_the_stove() -> None:
         assert state.power_state.is_on
 ```
 
-`FakeParamsStove`, `FakeRamEepStove` and `FakeRegistersStove` record the
-requests they receive and
+`FakeParamsStove`, `FakeParams079Stove` (a module model 0 with firmware 0.79,
+its category 2 taken from a real capture), `FakeRamEepStove` and
+`FakeRegistersStove` record the requests they receive and
 can reproduce quirks of real modules: stray data after the JSON body
 (`trailing_data`), an answer for another category (`wrong_category`), stale
 values (`freeze()`), slow answers (`delay`), HTTP errors (`status`) and
 rejected commands (`toggle_body`).
 The fakes also answer discovery on 127.0.0.1, port `fake.discovery_port`,
-with `fake.module_id`; `discovery_answers = False` makes them silent.
+with `fake.module_id`; `discovery_answers = False` makes them silent. They
+answer the module settings (`key=019`) with `fake.settings` and the REST
+endpoints with `fake.api_answers` (by path, such as `/api/global`); both
+answer `{"result": false}` by default, as firmware 0.42 does.
+
+## Reporting a new stove
+
+To help support a stove that does not work yet, run a module report and attach
+the file to an issue, with the stove brand and model:
+
+```sh
+pip install aiowinet
+python -m aiowinet report 192.168.1.40 -o winet-report.json
+```
+
+The report only reads: the module status, its settings (`key=019`), register
+categories 0 to 12 (`key=020`) and the two read-only REST endpoints
+(`GET /api/global`, `GET /api/id`). It never sends a command, and sends one
+request at a time, at most two per second. Wi-Fi passwords, network names
+and addresses are removed from the file, as well as every text value of
+`/api/id` (it holds the password of the module's own access point): check
+the file before you share it all the same. `--categories 2,11` reads fewer
+categories. For a stove in operation, a second report taken while it runs
+helps too.
 
 ## Errors
 

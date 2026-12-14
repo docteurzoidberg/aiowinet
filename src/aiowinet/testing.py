@@ -47,6 +47,64 @@ PARAMS_FRAMES: dict[int, list[list[int]]] = {
     11: [[52, 1], [53, 0], [54, 8], [55, 10], [56, 1], [57, 1], [58, 1], [242, 0]],
 }
 
+# Category 2 of a module model 0 with firmware 0.79 (customisation code 65535),
+# as captured by notarobot63/thermorossi-ha (MIT) on a Thermorossi stove: the
+# stove is off, room 23 C (46 x tempDiv 0.5), set point 23 C (setTempDiv 1).
+# Other categories of such a module were not captured.
+PARAMS_079_FRAMES: dict[int, list[list[int]]] = {
+    2: [
+        [0, 46],
+        [2, 0],
+        [3, 0],
+        [4, 4],
+        [50, 23],
+        [51, 3],
+        [59, 7],
+        [60, 22],
+        [61, 2],
+        [62, 8],
+        [63, 17],
+        [64, 38],
+        [300, 1],
+        [301, 128],
+        [302, 0],
+        [303, 0],
+    ],
+}
+
+# The other fields of that answer (the module name and network were removed).
+PARAMS_079_FIELDS: dict[str, Any] = {
+    "logTemp": 230,
+    "tempDiv": 0.5,
+    "setTempDiv": 1,
+    "numPower": 5,
+    "mode": 0,
+    "modeThreeshold": 0,
+    "tStart": 22,
+    "tStop": 24,
+    "isOld": False,
+    "custom": 65535,
+    "tsense": {"show": 0, "list": []},
+    "inetTime": [2026, 11, 8, 15, 57, 0, 0, 7],
+}
+
+# Synthetic key=019 answer of a firmware 0.79 module: the fields other projects
+# report (notarobot63/thermorossi-ha, Th3ABombs/winet-ha-integration), with the
+# values of the capture above; not a capture itself. Firmware 0.42 and 0.43
+# answer {"result": false}.
+SETTINGS_079: dict[str, Any] = {
+    "tempDiv": 0.5,
+    "setTempDiv": 1,
+    "numPower": 5,
+    "custom": 65535,
+    "model": 0,
+    "isOld": False,
+    "isForcedOld": False,
+    "mode": 0,
+    "tStart": 22,
+    "tStop": 24,
+}
+
 # Synthetic Thermorossi registers ([index, value]): working (3, with the
 # automatic-mode bit 2048 set), set point 21 C, room 20.5 C, power 3, fan 4,
 # flue 120 C, pellets OK, no alarm. Category 2 is the (empty) weekly schedule.
@@ -111,6 +169,11 @@ class FakeStove:
       append the start of another HTTP response.
     - ``wrong_category``: answer every register read for another category.
     - ``module_status``: answer to ``/ajax/get-status``.
+    - ``settings``: answer to ``key=019`` (module settings); ``None`` answers
+      ``{"result": false}``, as firmware 0.42 does.
+    - ``api_answers``: answers of the REST ``GET /api/...`` endpoints, by path
+      (such as ``/api/global``); a missing path answers ``{"result": false}``,
+      as firmware 0.42 does.
     - ``module_id``: identifier given in the UDP discovery answer, sent from
       ``discovery_port`` on 127.0.0.1; ``discovery_answers = False`` makes the
       fake ignore discovery.
@@ -120,8 +183,9 @@ class FakeStove:
       Returning ``None`` lets the fake answer as usual.
 
     Attributes a test may read: ``requests`` (decoded form fields), ``bodies``
-    (raw request bodies), ``timings`` (``(key, received, answered)`` in event
-    loop time), ``in_flight`` and ``peak`` (concurrent requests).
+    (raw request bodies), ``paths`` (``(method, path)`` of every request),
+    ``timings`` (``(key, received, answered)`` in event loop time),
+    ``in_flight`` and ``peak`` (concurrent requests).
     """
 
     def __init__(self, frames: Any) -> None:
@@ -135,6 +199,9 @@ class FakeStove:
         self.trailing_data = ""
         self.wrong_category = False
         self.module_status: dict[str, Any] = dict(MODULE_STATUS)
+        self.settings: dict[str, Any] | None = None
+        self.api_answers: dict[str, Any] = {}
+        self.paths: list[tuple[str, str]] = []
         self.module_id = "WINET-0000F00D"
         self.discovery_answers = True
         self.discovery_port = 0
@@ -191,6 +258,7 @@ class FakeStove:
         received = loop.time()
         body = await request.text()
         self.bodies.append(body)
+        self.paths.append((request.method, request.path))
         data = dict(parse_qsl(body))
         self.requests.append(data)
         self.in_flight += 1
@@ -207,6 +275,8 @@ class FakeStove:
                 text = self.body
             elif request.path == "/ajax/get-status":
                 text = json.dumps(self.module_status)
+            elif request.path.startswith("/api/"):
+                text = json.dumps(self.api_answers.get(request.path, {"result": False}))
             else:
                 text = self._answer(data)
             return web.Response(
@@ -220,6 +290,10 @@ class FakeStove:
         key = data.get("key")
         if key == "022":
             return self.toggle_body
+        if key == "019":
+            return json.dumps(
+                {"result": False} if self.settings is None else self.settings
+            )
         if key == "002":
             self._write(data)
             return json.dumps({"result": True})
@@ -235,6 +309,7 @@ class FakeStove:
         app = web.Application()
         for path in ("get-registers", "set-register", "get-status"):
             app.router.add_post(f"/ajax/{path}", self._handle)
+        app.router.add_get("/api/{tail:.*}", self._handle)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
         site = web.TCPSite(self._runner, "127.0.0.1", 0)
@@ -320,6 +395,8 @@ class FakeParamsStove(FakeStove):
 
     def __init__(self, frames: dict[int, list[list[int]]] | None = None):
         super().__init__(PARAMS_FRAMES if frames is None else frames)
+        # Module model sent with every register answer.
+        self.model = 1
         # Extra fields of every register answer, such as the scales firmware
         # 0.79 sends ({"tempDiv": 0.5, "setTempDiv": 0.5, "numPower": 5}).
         self.answer_fields: dict[str, Any] = {}
@@ -348,13 +425,29 @@ class FakeParamsStove(FakeStove):
             "signal": 4,
             "bk": 0,
             "authLevel": 0,
-            "model": 1,
+            "model": self.model,
             "name": "NO NAME",
             **self.answer_fields,
         }
 
     def _write(self, data: dict[str, str]) -> None:
         self.set_register(int(data["regId"]), int(data["value"]))
+
+
+class FakeParams079Stove(FakeParamsStove):
+    """A module model 0 with firmware 0.79, answering in the "params" dialect.
+
+    Category 2 and its extra fields come from a capture (``PARAMS_079_FRAMES``);
+    the module settings (``key=019``) are synthetic. Other categories answer an
+    empty list until a real module shows what they hold.
+    """
+
+    def __init__(self, frames: dict[int, list[list[int]]] | None = None):
+        super().__init__(PARAMS_079_FRAMES if frames is None else frames)
+        self.model = 0
+        self.answer_fields = copy.deepcopy(PARAMS_079_FIELDS)
+        self.settings = copy.deepcopy(SETTINGS_079)
+        self.module_status["fwVer"] = "0.79"
 
 
 class FakeRegistersStove(FakeStove):

@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `python -m aiowinet report HOST`: a read-only report of a module (status,
+  settings, register categories, REST endpoints) as one JSON file, with
+  passwords, network names and addresses removed, to support new stoves
+  (`aiowinet.report`).
+- `aiowinet.testing.FakeParams079Stove`: a module model 0 with firmware 0.79
+  (category 2 from a capture by notarobot63/thermorossi-ha). Every fake answers
+  the module settings (`settings`, `key=019`) and the REST endpoints
+  (`api_answers`, `GET /api/...`), and records the method and path of every
+  request (`paths`).
+
 ## [0.2.0] - 2026-12-02
 
 ### Added
