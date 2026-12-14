@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-14
 
 ### Added
 
@@ -202,6 +202,7 @@ modules refresh their categories, for every dialect. The status category is read
   reading is outside the usual range. Writes still validate their inputs.
 - Block absolute power toggles for unknown power states and zero stale readings.
 
+[0.3.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.3.0
 [0.2.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.2.0
 [0.1.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.1.0
 [1.1.0]: https://github.com/voluzi/aiopelletstove/tree/v1.1.0
