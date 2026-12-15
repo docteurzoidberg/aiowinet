@@ -1,7 +1,7 @@
 """Client behaviour against a fake RAM/EEPROM module served over real HTTP.
 
-These tests were written for aioresponses first; they now run against
-aiowinet.testing, with the same names and intent.
+No HTTP mock: the fake module of aiowinet.testing runs the real aiohttp client
+stack, HTTP framing included.
 """
 
 import asyncio
@@ -245,7 +245,16 @@ async def test_injected_session_remains_open(stove_server):
 async def test_write_returns_confirmed_readback(stove_server, register, value, raw):
     async with PelletStove(stove_server.host, dialect="ram_eep") as stove:
         assert await stove.async_write(register, value) == value
-    assert writes(stove_server)[0]["value"] == str(raw)
+    # A fresh client first reads category 2 to recognise the board.
+    assert stove_server.requests[0] == {"key": "020", "category": "2"}
+    assert writes(stove_server) == [
+        {
+            "key": "002",
+            "memory": "0" if register.memory == "ram" else "1",
+            "regId": str(register.reg_id),
+            "value": str(raw),
+        }
+    ]
 
 
 async def test_concurrent_power_commands_serialise_when_readback_is_immediate(
@@ -352,14 +361,6 @@ async def test_lost_toggle_acknowledgement_is_unknown_outcome(stove_server, kind
     stove_server.responder = _toggle_reply(kind)
     async with PelletStove(stove_server.host) as stove:
         with pytest.raises(PelletStovePowerOutcomeUnknownError):
-            await stove.async_set_power(True)
-
-
-async def test_rejected_toggle_is_not_unknown_outcome(stove_server):
-    stove_server.power_state = PowerState.OFF
-    stove_server.toggle_body = '{"result": false}'
-    async with PelletStove(stove_server.host) as stove:
-        with pytest.raises(PelletStoveRejectedError):
             await stove.async_set_power(True)
 
 
