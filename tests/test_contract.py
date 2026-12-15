@@ -162,6 +162,20 @@ async def test_write_touches_only_its_register(
 
 
 @pytest.mark.parametrize("name", WRITABLE)
+async def test_fan_regulation_touches_only_its_register(name: str) -> None:
+    reg = PROFILES[name].fan_regulation
+    async with _fake(name) as fake, PelletStove(fake.host) as stove:
+        if reg is None:
+            with pytest.raises(PelletStoveUnsupportedError):
+                await stove.async_set_fan_regulation("fan2", "1")
+        else:
+            await stove.async_set_fan_regulation("fan2", "1")
+    expected = [] if reg is None else [str(reg.reg_id)]
+    assert [req["regId"] for req in _writes(fake)] == expected
+    assert _commands(fake) == _writes(fake)
+
+
+@pytest.mark.parametrize("name", WRITABLE)
 @pytest.mark.parametrize("on", [True, False])
 async def test_power_command_is_declared(name: str, on: bool) -> None:
     profile = PROFILES[name]

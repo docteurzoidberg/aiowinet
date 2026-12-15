@@ -5,7 +5,7 @@ import pytest
 from aiowinet import PelletStoveReadOnlyError, PelletStoveValueError
 from aiowinet import registers as r
 from aiowinet.models import FanRegulation
-from aiowinet.registers import decode, encode, pack_fans, unpack_fans
+from aiowinet.registers import Register, decode, encode, pack_fans, unpack_fans
 
 
 @pytest.mark.parametrize(
@@ -56,3 +56,15 @@ def test_inverse_transform():
 @pytest.mark.parametrize("fan3", list(FanRegulation))
 def test_packed_fans_round_trip(fan2, fan3):
     assert unpack_fans(pack_fans(fan2, fan3)) == (fan2, fan3)
+
+
+def test_raw_value_is_limited_per_register():
+    """One byte by default; a register may take a whole word."""
+    byte = Register("level", "register", 1)
+    word = Register("command", "register", 1, raw_max=0xFFFF)
+    with pytest.raises(PelletStoveValueError, match="cannot be encoded"):
+        encode(byte, 256)
+    assert encode(byte, 255) == 255
+    assert encode(word, 0x5A00) == 0x5A00
+    with pytest.raises(PelletStoveValueError, match="cannot be encoded"):
+        encode(word, 0x10000)

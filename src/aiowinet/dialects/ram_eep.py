@@ -9,13 +9,13 @@ The register maps are in ``aiowinet.profiles.micronova``.
 
 from collections.abc import Mapping
 
+from .._fans import unpack_fans
 from .._profile import Profile
 from .._register import Memory, Register, Value
 from ..const import API_KEY_SET_REGISTER
 from ..exceptions import PelletStoveResponseError
 from ..models import StoveState
 from ..profiles import RAM_EEP_MICRONOVA, RAM_EEP_PROFILES
-from ..profiles.micronova import unpack_fans
 from .base import RegisterKey
 
 

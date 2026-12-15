@@ -13,13 +13,13 @@ See WINET-API.md for the protocol reference.
 import dataclasses
 from collections.abc import Mapping
 
+from .._fans import valid_packed_fans
 from .._profile import AlarmBits, Profile
 from .._register import Register
 from ..const import API_KEY_TOGGLE_POWER
 from ..models import (
     BLOCKED_ACTIVITIES,
     Activity,
-    FanRegulation,
     StoveAlarm,
     StoveStatus,
 )
@@ -83,24 +83,6 @@ MICRONOVA_ALARM_NAMES = (
 # ---------------------------------------------------------------- ram_eep map
 
 
-def unpack_fans(raw: int) -> tuple[FanRegulation | None, FanRegulation | None]:
-    options = tuple(FanRegulation)
-    low, high = raw % 16, raw // 16
-    return (
-        options[low] if 0 <= low < len(options) else None,
-        options[high] if 0 <= high < len(options) else None,
-    )
-
-
-def pack_fans(fan2: FanRegulation, fan3: FanRegulation) -> int:
-    options = tuple(FanRegulation)
-    return options.index(fan2) + 16 * options.index(fan3)
-
-
-def _valid_packed_fans(raw: int) -> bool:
-    return None not in unpack_fans(raw)
-
-
 RAM_EEP_AIR_TEMPERATURE = Register(
     "air_temperature", "ram", 1, fmt=float, read_only=True, scale=0.5
 )
@@ -140,7 +122,7 @@ RAM_EEP_FAN_REGULATION = Register(
     category=11,
     minimum=0,
     maximum=102,
-    raw_check=_valid_packed_fans,
+    raw_check=valid_packed_fans,
 )
 RAM_EEP_COMMON_REGISTERS = (
     RAM_EEP_AIR_TEMPERATURE,
@@ -193,6 +175,7 @@ RAM_EEP_MICRONOVA = Profile(
     power_level=RAM_EEP_POWER_LEVEL,
     state_registers=RAM_EEP_COMMON_REGISTERS + RAM_EEP_PREFERENCE_REGISTERS,
     diagnostic_registers=RAM_EEP_DIAGNOSTIC_REGISTERS,
+    fan_regulation=RAM_EEP_FAN_REGULATION,
     # Clearing an alarm is not established for this dialect yet (the toggle,
     # or key=025?).
     source="aiowinet 1.x register map",

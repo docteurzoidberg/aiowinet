@@ -77,6 +77,18 @@ All notable changes to this project are documented here. The format follows
   `RAM_EEP`, `PARAMS`, `REGISTERS`). `aiowinet.registers` keeps its 1.x
   names. Register names, profile names and set point bounds are unchanged;
   each bound now cites its source.
+- `Profile.fan_regulation`: the register holding fans 2 and 3
+  (`ram_eep_micronova`). `async_set_fan_regulation` uses it, and raises
+  `PelletStoveUnsupportedError` for any profile without it, instead of
+  checking the dialect (a fresh client on a `params` stove used to raise
+  `PelletStoveResponseError`). The client no longer knows any dialect or
+  profile in particular.
+- `Register.raw_max`: the largest raw value a write may carry (255 unless
+  set; register 1 of Thermorossi boards takes a word). `PowerSwitch` checks
+  its values against its register when it is built (writable, from 0 to
+  `raw_max`): they used to bypass every check.
+- When `async_set_power` and `async_clear_alarm` send a command is decided by
+  pure functions (`aiowinet._power`), tested without HTTP; unchanged.
 
 ### Added
 

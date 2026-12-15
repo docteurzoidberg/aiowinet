@@ -102,7 +102,9 @@ THERMOROSSI_PELLET_RESERVE = Register(
     "pellet_reserve", "register", 10, category=1, read_only=True
 )
 # On and off: absolute writes, 0x5A00 on and 0xA500 off (bitwise complements).
-THERMOROSSI_POWER_COMMAND = Register("power_command", "register", 1, category=1)
+THERMOROSSI_POWER_COMMAND = Register(
+    "power_command", "register", 1, category=1, raw_max=0xFFFF
+)
 THERMOROSSI_ALARM_BITS = Register(
     "alarm_bits", "register", 8, category=1, read_only=True
 )

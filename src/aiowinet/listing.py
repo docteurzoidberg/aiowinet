@@ -121,12 +121,6 @@ def _alarm_clearing(profile: Profile) -> dict[str, Any]:
     return {"access": "write", "form": form}
 
 
-def _fan_regulation(profile: Profile) -> Register | None:
-    return next(
-        (reg for reg in profile.state_registers if reg.name == "fan_regulation"), None
-    )
-
-
 def functions(profile: Profile) -> dict[str, dict[str, Any]]:
     """What the library reads (``read``) or writes (``write``) with a profile.
 
@@ -162,7 +156,7 @@ def functions(profile: Profile) -> dict[str, dict[str, Any]]:
             "access": _access(
                 profile,
                 _VENTILATION,
-                (profile.room_fan, profile.fan_level, _fan_regulation(profile)),
+                (profile.room_fan, profile.fan_level, profile.fan_regulation),
             ),
             "values": _values(profile, _VENTILATION),
         },

@@ -5,6 +5,8 @@ and the ram/eep register map in ``aiowinet.profiles.micronova``.
 Names this module imported in version 1.x stay importable from it.
 """
 
+from ._fans import pack_fans as pack_fans
+from ._fans import unpack_fans as unpack_fans
 from ._register import (
     Memory,
     Register,
@@ -36,8 +38,6 @@ from .profiles.micronova import RAM_EEP_REGISTERS as REGISTERS
 from .profiles.micronova import RAM_EEP_STANDBY_MODE as STANDBY_MODE
 from .profiles.micronova import RAM_EEP_TARGET_TEMPERATURE as TARGET_TEMPERATURE
 from .profiles.micronova import RAM_EEP_TOTAL_HOURS as TOTAL_HOURS
-from .profiles.micronova import pack_fans as pack_fans
-from .profiles.micronova import unpack_fans as unpack_fans
 
 __all__ = [
     "AIR_TEMPERATURE",

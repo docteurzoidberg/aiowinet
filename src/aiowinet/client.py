@@ -9,8 +9,14 @@ from typing import Literal, Self
 
 import aiohttp
 
-from . import registers as r
+from ._fans import pack_fans, unpack_fans
 from ._http import base_url, parse_json
+from ._power import (
+    CONFIRMS_OFF,
+    alarm_clear_decision,
+    confirming_activities,
+    power_decision,
+)
 from ._profile import (
     CLEAR_BY_POWER_OFF,
     PowerCommand,
@@ -19,6 +25,7 @@ from ._profile import (
     PowerToggle,
     Profile,
 )
+from ._register import Register, Value, combine_bytes, decode, encode
 from .const import (
     API_KEY_GET_REGISTERS,
     API_KEY_SET_REGISTER,
@@ -52,13 +59,6 @@ _READ_GAP = 0.1
 _WRITE_GAP = 0.15
 # Category read first to recognise the dialect: every dialect serves it.
 _DETECTION_CATEGORY = 2
-# Activities that confirm a pending power command (a shutdown always ends with
-# final cleaning, then off). An alarm ends an on or off attempt either way.
-_CONFIRMS_ON = frozenset({Activity.STARTING, Activity.ON})
-_CONFIRMS_OFF = frozenset({Activity.SHUTTING_DOWN, Activity.OFF})
-# Power commands are never sent in these, whatever the profile says: an alarm
-# is cleared by async_clear_alarm, and an unknown status may be anything.
-_NEVER_SENT_FROM = frozenset({Activity.ALARM, Activity.UNKNOWN})
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,24 +278,24 @@ class PelletStove:
         self._pending_power = None
 
     @staticmethod
-    def _decode_register(reg: r.Register, raw: dict[RegisterKey, int]) -> r.Value:
+    def _decode_register(reg: Register, raw: dict[RegisterKey, int]) -> Value:
         try:
             value = raw[(reg.memory, reg.reg_id)]
             if reg.high_byte_reg_id is not None:
-                value = r.combine_bytes(value, raw[(reg.memory, reg.high_byte_reg_id)])
+                value = combine_bytes(value, raw[(reg.memory, reg.high_byte_reg_id)])
         except KeyError as err:
             raise PelletStoveResponseError(f"Missing register: {reg.name}") from err
-        return r.decode(reg, value)
+        return decode(reg, value)
 
-    async def async_read_many(self, regs: Sequence[r.Register]) -> dict[str, r.Value]:
+    async def async_read_many(self, regs: Sequence[Register]) -> dict[str, Value]:
         """Fetch each distinct category once, rejecting incomplete responses."""
         return await self._read_many(regs, {})
 
     async def _read_many(
         self,
-        regs: Sequence[r.Register],
+        regs: Sequence[Register],
         fetched: dict[int, dict[RegisterKey, int]],
-    ) -> dict[str, r.Value]:
+    ) -> dict[str, Value]:
         raw: dict[RegisterKey, int] = {}
         for category in dict.fromkeys(reg.category for reg in regs):
             if category in fetched:
@@ -305,11 +305,11 @@ class PelletStove:
                 raw.update(await self._fetch_category_unlocked(category))
         return {reg.name: self._decode_register(reg, raw) for reg in regs}
 
-    async def async_read(self, reg: r.Register) -> r.Value:
+    async def async_read(self, reg: Register) -> Value:
         async with self._request_lock:
             return await self._read_unlocked(reg)
 
-    async def _read_unlocked(self, reg: r.Register) -> r.Value:
+    async def _read_unlocked(self, reg: Register) -> Value:
         return self._decode_register(
             reg, await self._fetch_category_unlocked(reg.category)
         )
@@ -323,8 +323,8 @@ class PelletStove:
                 " choose one)"
             )
 
-    async def _write_unlocked(self, reg: r.Register, value: r.Value) -> r.Value:
-        raw = r.encode(reg, value)
+    async def _write_unlocked(self, reg: Register, value: Value) -> Value:
+        raw = encode(reg, value)
         dialect, profile, _ = await self._dialect_unlocked()
         self._require_writable(profile)
         response = await self._post_unlocked(
@@ -334,7 +334,7 @@ class PelletStove:
             raise PelletStoveResponseError("Write was not acknowledged")
         return await self._read_unlocked(reg)
 
-    async def async_write(self, reg: r.Register, value: r.Value) -> r.Value:
+    async def async_write(self, reg: Register, value: Value) -> Value:
         """Write and return the decoded readback."""
         async with self._request_lock:
             return await self._write_unlocked(reg, value)
@@ -422,19 +422,12 @@ class PelletStove:
             self._require_writable(profile)
             power = self._require_power(profile)
             path, request = self._power_request(dialect, power, on)
-            # A second toggle would cancel the first; an absolute command
-            # simply replaces a pending one.
-            pending = self._pending_outcome(state)
-            if pending is not None and not power.absolute:
-                return pending
-            if state.is_on if on else state.is_off:
-                return PowerCommandOutcome(PowerResult.UNCHANGED, state)
-            sent_from = power.on_from if on else power.off_from
-            if state.activity not in sent_from or state.activity in _NEVER_SENT_FROM:
-                return PowerCommandOutcome(PowerResult.BLOCKED, state)
-            confirms = (_CONFIRMS_ON if on else _CONFIRMS_OFF) | {Activity.ALARM}
+            pending = self._pending_guarded()
+            result = power_decision(power, state, on, pending=pending)
+            if result is not None:
+                return PowerCommandOutcome(result, state)
             await self._send_power_command_unlocked(
-                _PendingPower(on, self._now(), confirms), path, request
+                _PendingPower(on, self._now(), confirming_activities(on)), path, request
             )
             return PowerCommandOutcome(PowerResult.TOGGLED, state)
 
@@ -474,13 +467,12 @@ class PelletStove:
                 raise PelletStoveUnsupportedError(
                     f"Clearing an alarm is not known for the {profile.name} profile"
                 )
-            pending = self._pending_outcome(state)
-            if pending is not None and not absolute:
-                return pending
-            if not state.is_alarm:
-                return PowerCommandOutcome(PowerResult.BLOCKED, state)
+            pending = self._pending_guarded()
+            result = alarm_clear_decision(state, pending=pending, absolute=absolute)
+            if result is not None:
+                return PowerCommandOutcome(result, state)
             await self._send_power_command_unlocked(
-                _PendingPower(False, self._now(), _CONFIRMS_OFF), path, request
+                _PendingPower(False, self._now(), CONFIRMS_OFF), path, request
             )
             return PowerCommandOutcome(PowerResult.TOGGLED, state)
 
@@ -498,18 +490,21 @@ class PelletStove:
             raw = await self._fetch_category_unlocked(reg.category)
         return dialect, profile, profile.status(int(self._decode_register(reg, raw)))
 
-    def _pending_outcome(self, state: StoveStatus) -> PowerCommandOutcome | None:
-        """``pending`` while an unconfirmed command is guarded, else None."""
+    def _pending_guarded(self) -> bool:
+        """Tell whether an unconfirmed command is still guarded.
+
+        The guard is released, with a warning, after ``power_guard`` seconds.
+        """
         if self._pending_power is None:
-            return None
+            return False
         if self._now() - self._pending_power.since < self._power_guard:
-            return PowerCommandOutcome(PowerResult.PENDING, state)
+            return True
         _LOGGER.warning(
             "Power command still unconfirmed after %.0f s; guard released",
             self._power_guard,
         )
         self._pending_power = None
-        return None
+        return False
 
     async def _send_power_command_unlocked(
         self, pending: _PendingPower, path: str, request: dict[str, str]
@@ -532,6 +527,13 @@ class PelletStove:
         which: Literal["fan2", "fan3"],
         value: str,
     ) -> None:
+        """Set fan 2 or fan 3 to ``off``, ``1`` to ``5`` or ``auto``.
+
+        Both channels share one register (``Profile.fan_regulation``): the
+        other channel is read and kept, and an unknown setting on it is never
+        overwritten. Raises ``PelletStoveUnsupportedError`` for a profile
+        without that register.
+        """
         try:
             selected = FanRegulation(value)
         except ValueError as err:
@@ -539,20 +541,22 @@ class PelletStove:
         if which not in ("fan2", "fan3"):
             raise PelletStoveValueError("Unknown fan channel")
         async with self._request_lock:
-            self._require_ram_eep()
-            fan_regulation = await self._read_unlocked(r.FAN_REGULATION)
-            self._require_ram_eep()
-            fan2, fan3 = r.unpack_fans(int(fan_regulation))
+            _, profile, _ = await self._dialect_unlocked()
+            reg = profile.fan_regulation
+            if reg is None:
+                raise PelletStoveUnsupportedError(
+                    f"Fan regulation does not exist in the {profile.name} profile"
+                )
+            fan2, fan3 = unpack_fans(int(await self._read_unlocked(reg)))
             fan2 = selected if which == "fan2" else fan2
             fan3 = selected if which == "fan3" else fan3
             if fan2 is None or fan3 is None:
                 raise PelletStoveValueError("Cannot preserve unknown fan regulation")
-            packed = r.pack_fans(fan2, fan3)
-            await self._write_unlocked(r.FAN_REGULATION, packed)
+            await self._write_unlocked(reg, pack_fans(fan2, fan3))
 
     async def _write_dialect_register(
-        self, pick: Callable[[Profile], r.Register | None], what: str, value: r.Value
-    ) -> r.Value:
+        self, pick: Callable[[Profile], Register | None], what: str, value: Value
+    ) -> Value:
         async with self._request_lock:
             _, profile, _ = await self._dialect_unlocked()
             reg = pick(profile)
@@ -641,12 +645,6 @@ class PelletStove:
             signal=signal if type(signal) is int and 0 <= signal <= 4 else None,
             rssi=rssi if type(rssi) is int else None,
         )
-
-    def _require_ram_eep(self) -> None:
-        if self._dialect is not None and self._dialect.name != "ram_eep":
-            raise PelletStoveUnsupportedError(
-                f"Fan regulation does not exist in the {self._dialect.name} dialect"
-            )
 
     async def async_get_state(self, *, include_diagnostics: bool = True) -> StoveState:
         """Read the profile's state registers and, optionally, its diagnostics.

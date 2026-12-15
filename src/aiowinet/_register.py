@@ -32,6 +32,9 @@ class Register:
     mask: int | None = None
     # Extra check on the raw value to write, for packed registers.
     raw_check: Callable[[int], bool] | None = field(default=None, compare=False)
+    # Largest raw value a write may carry: one byte unless the board takes a
+    # whole word in this register.
+    raw_max: int = 255
 
 
 def decode(reg: Register, raw: int) -> Value:
@@ -55,7 +58,7 @@ def encode(reg: Register, value: Value) -> int:
     if reg.fmt is bool and value not in (0, 1):
         raise PelletStoveValueError(f"{reg.name} requires a boolean")
     raw = (value - reg.offset) / reg.scale
-    if not raw.is_integer() or not 0 <= raw <= 255:
+    if not raw.is_integer() or not 0 <= raw <= reg.raw_max:
         raise PelletStoveValueError(f"Value cannot be encoded for {reg.name}")
     result = int(raw)
     if reg.raw_check is not None and not reg.raw_check(result):

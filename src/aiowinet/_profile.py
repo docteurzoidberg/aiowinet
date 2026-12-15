@@ -50,7 +50,11 @@ class PowerRequests:
 
 @dataclass(frozen=True)
 class PowerSwitch:
-    """An absolute on/off command: a register written with an on or off value."""
+    """An absolute on/off command: a register written with an on or off value.
+
+    The values are raw: they are checked against the register (writable, from
+    0 to its ``raw_max``) when the command is built.
+    """
 
     absolute: ClassVar[bool] = True
     register: Register
@@ -58,6 +62,17 @@ class PowerSwitch:
     off: int
     on_from: frozenset[Activity] = field(default=_ABSOLUTE_ON_FROM, kw_only=True)
     off_from: frozenset[Activity] = field(default=_ABSOLUTE_OFF_FROM, kw_only=True)
+
+    def __post_init__(self) -> None:
+        reg = self.register
+        if reg.read_only:
+            raise PelletStoveValueError(f"{reg.name} is read-only: no power switch")
+        for value in (self.on, self.off):
+            if not 0 <= value <= reg.raw_max:
+                raise PelletStoveValueError(
+                    f"Power switch value {value:#x} does not fit {reg.name}"
+                    f" (0 to {reg.raw_max:#x})"
+                )
 
 
 PowerCommand = PowerToggle | PowerRequests | PowerSwitch
@@ -153,6 +168,9 @@ class Profile:
     # Water set point of hydro boards, writable through
     # ``async_set_water_target_temperature``.
     water_target_temperature: Register | None = None
+    # Two fan channels packed in one register (``aiowinet._fans``), writable
+    # through ``async_set_fan_regulation``.
+    fan_regulation: Register | None = None
     # The register that reports alarms, as bits or as one alarm number.
     alarm_register: AlarmRegister | None = None
     # How the board is turned on and off; None when it is not known.
