@@ -15,13 +15,13 @@ for the protocol reference.
 
 import dataclasses
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from .._profile import Profile
 from .._register import Register, Value
 from ..const import API_KEY_SET_REGISTER, API_KEY_TOGGLE_POWER
 from ..exceptions import PelletStoveResponseError
-from ..models import PowerState, StoveAlarm, StoveState, StoveStatus
+from ..models import Activity, PowerState, StoveAlarm, StoveState, StoveStatus
 from .base import RegisterKey
 
 _LOGGER = logging.getLogger(__name__)
@@ -173,6 +173,228 @@ PARAMS_MODEL0 = Profile(
     matches=is_model0_default_board,
 )
 
+# Ravelli boards with firmware 0.51 (Greite/ha-ravelli-smart-wifi, MIT, whose
+# docs/hardware-verification.md records what was compared with the stoves).
+# There ``model`` is the code of the stove board (the module page names them)
+# and the answers carry these fields, never ``bk``. An Invicta Lodi 8 module
+# answers the same fields, so a board is recognised from its model and the
+# exact list of registers of category 2 together.
+RAVELLI_ANSWER_FIELDS = frozenset({"localWeb", "flame", "chrono", "alr"})
+
+
+def _row_ids(payload: Mapping[str, object]) -> frozenset[int]:
+    rows = payload.get("params")
+    if not isinstance(rows, list):
+        return frozenset()
+    return frozenset(
+        row[0] for row in rows if isinstance(row, list) and row and type(row[0]) is int
+    )
+
+
+def ravelli_board(
+    model: int, registers: frozenset[int]
+) -> Callable[[Mapping[str, object]], bool]:
+    """Recognise a Ravelli board from a category 2 answer."""
+
+    def matches(payload: Mapping[str, object]) -> bool:
+        return (
+            payload.get("model") == model
+            and "bk" not in payload
+            and RAVELLI_ANSWER_FIELDS <= payload.keys()
+            and _row_ids(payload) == registers
+        )
+
+    return matches
+
+
+class RavelliRdsStatus(StoveStatus):
+    """Status table of the Ravelli AIR-RDS board, read on its display."""
+
+    OFF = 0
+    IGNITION = 1
+    WAITING_FLAME = 2
+    FLAME_PRESENT = 3
+    WORKING = 4
+    FINAL_CLEANING = 6
+    ECO_STOP = 7
+    ALARM = 9
+
+    @classmethod
+    def describe(cls, code: int) -> tuple[str, Activity] | None:
+        return _RAVELLI_RDS_STATUSES.get(code)
+
+
+# Codes 5 and 8 were never seen; 9 was seen once, with "01-Black-out" on the
+# display. Code 4 is also "modulation".
+_RAVELLI_RDS_STATUSES: dict[int, tuple[str, Activity]] = {
+    0: ("off", Activity.OFF),
+    1: ("ignition", Activity.STARTING),
+    2: ("waiting_flame", Activity.STARTING),
+    3: ("flame_present", Activity.STARTING),
+    4: ("working", Activity.ON),
+    6: ("final_cleaning", Activity.SHUTTING_DOWN),
+    7: ("eco_stop", Activity.STANDBY),
+    9: ("alarm", Activity.ALARM),
+}
+
+
+class RavelliKtrAirStatus(StoveStatus):
+    """Status table of the Ravelli KTR-AIR board, read on its display."""
+
+    OFF = 0
+    WAITING_START = 1
+    IGNITION = 2
+    FLAME_PRESENT = 4
+    WORKING = 5
+    BRAZIER_CLEANING = 6
+    FINAL_CLEANING = 7
+    ECO_STOP = 8
+    ALARM = 10
+
+    @classmethod
+    def describe(cls, code: int) -> tuple[str, Activity] | None:
+        return _RAVELLI_KTR_AIR_STATUSES.get(code)
+
+
+# Code 1 ("Restart / Cleaning") starts every lighting, eco stop restarts
+# included; 6 comes every two hours of work, for up to a minute; 10 was seen
+# once, with AL7. Code 3 was never seen.
+_RAVELLI_KTR_AIR_STATUSES: dict[int, tuple[str, Activity]] = {
+    0: ("off", Activity.OFF),
+    1: ("waiting_start", Activity.STARTING),
+    2: ("ignition", Activity.STARTING),
+    4: ("flame_present", Activity.STARTING),
+    5: ("working", Activity.ON),
+    6: ("brazier_cleaning", Activity.ON),
+    7: ("final_cleaning", Activity.SHUTTING_DOWN),
+    8: ("eco_stop", Activity.STANDBY),
+    10: ("alarm", Activity.ALARM),
+}
+
+
+class RavelliKtrBldcStatus(StoveStatus):
+    """Status table of the Ravelli KTR-AIR BLDC board, read on its remote."""
+
+    OFF = 0
+    WAITING_START = 1
+    IGNITION = 2
+    FLAME_PRESENT = 4
+    WORKING = 5
+    FINAL_CLEANING = 7
+    ECO_STOP = 8
+
+    @classmethod
+    def describe(cls, code: int) -> tuple[str, Activity] | None:
+        return _RAVELLI_KTR_BLDC_STATUSES.get(code)
+
+
+# Code 6 was seen without a meaning, 3 never; no alarm was seen on this board.
+_RAVELLI_KTR_BLDC_STATUSES: dict[int, tuple[str, Activity]] = {
+    code: entry
+    for code, entry in _RAVELLI_KTR_AIR_STATUSES.items()
+    if code not in (6, 10)
+}
+
+# Whole degrees on every Ravelli board (41 is read as "MAN", manual mode, and
+# is never written); the KTR boards keep the room temperature of the remote
+# in register 6, register 0 stays at 0.
+RAVELLI_TARGET_TEMPERATURE = Register(
+    "target_temperature", "param", 50, fmt=float, minimum=5, maximum=40
+)
+RAVELLI_KTR_ROOM_TEMPERATURE = Register(
+    "air_temperature", "param", 6, fmt=float, read_only=True
+)
+# Extractor speed of the AIR-RDS board, compared four times with its display.
+RAVELLI_EXTRACTOR_SPEED = Register(
+    "fan_speed", "param", 5, read_only=True, scale=10, offset=250
+)
+# Absolute on and off, confirmed on every Ravelli board above.
+RAVELLI_POWER_REQUESTS = (
+    {"key": API_KEY_TOGGLE_POWER, "status": "1"},
+    {"key": API_KEY_TOGGLE_POWER, "status": "0"},
+)
+_RAVELLI_SOURCE = "Greite/ha-ravelli-smart-wifi (MIT), docs/hardware-verification.md"
+
+PARAMS_RAVELLI_AIR_RDS = Profile(
+    name="params_ravelli_air_rds",
+    dialect="params",
+    status=RavelliRdsStatus,
+    power_state=POWER_STATE,
+    target_temperature=RAVELLI_TARGET_TEMPERATURE,
+    power_level=POWER_LEVEL,
+    state_registers=(
+        ROOM_TEMPERATURE,
+        POWER_STATE,
+        ALARM_BITS,
+        RAVELLI_EXTRACTOR_SPEED,
+        RAVELLI_TARGET_TEMPERATURE,
+        POWER_LEVEL,
+    ),
+    # Register 3 read 255 in the only alarm seen, with no alarm text.
+    alarm_bits=ALARM_BITS,
+    alarm_codes={},
+    power_requests=RAVELLI_POWER_REQUESTS,
+    power_toggle_request=None,
+    source=f"{_RAVELLI_SOURCE}; capture tests/fixtures/air_rds.json",
+    verified_on="",
+    matches=ravelli_board(7, frozenset({0, 2, 3, 4, 5, 37, 50, 51})),
+)
+
+_KTR_REGISTERS = frozenset({0, 2, 3, 5, 6, 7, 8, 9, 10, 37, 50, 51, 175})
+
+PARAMS_RAVELLI_KTR_AIR = Profile(
+    name="params_ravelli_ktr_air",
+    dialect="params",
+    status=RavelliKtrAirStatus,
+    power_state=POWER_STATE,
+    target_temperature=RAVELLI_TARGET_TEMPERATURE,
+    power_level=POWER_LEVEL,
+    state_registers=(
+        RAVELLI_KTR_ROOM_TEMPERATURE,
+        POWER_STATE,
+        ALARM_BITS,
+        RAVELLI_TARGET_TEMPERATURE,
+        POWER_LEVEL,
+    ),
+    # Register 3 holds the alarm number: 7 with "AL7" (filling hatch open).
+    alarm_bits=ALARM_BITS,
+    alarm_codes={7: StoveAlarm.OPEN_PELLET_COMPARTMENT},
+    power_requests=RAVELLI_POWER_REQUESTS,
+    power_toggle_request=None,
+    source=f"{_RAVELLI_SOURCE}; capture in its issue 9 (Ravelli Olympia)",
+    verified_on="",
+    matches=ravelli_board(5, _KTR_REGISTERS),
+)
+
+PARAMS_RAVELLI_KTR_AIR_BLDC = Profile(
+    name="params_ravelli_ktr_air_bldc",
+    dialect="params",
+    status=RavelliKtrBldcStatus,
+    power_state=POWER_STATE,
+    target_temperature=RAVELLI_TARGET_TEMPERATURE,
+    power_level=POWER_LEVEL,
+    state_registers=(
+        RAVELLI_KTR_ROOM_TEMPERATURE,
+        POWER_STATE,
+        RAVELLI_TARGET_TEMPERATURE,
+        POWER_LEVEL,
+    ),
+    power_requests=RAVELLI_POWER_REQUESTS,
+    power_toggle_request=None,
+    source=(
+        f"{_RAVELLI_SOURCE}; captures in its issues 1 and 10 (Ravelli Flexi 7"
+        " and 9); grevaillot/dev.ppp0.poele (WTFPL), SPEC.md"
+    ),
+    verified_on="",
+    matches=ravelli_board(8, _KTR_REGISTERS),
+)
+
+RAVELLI_PROFILES = (
+    PARAMS_RAVELLI_AIR_RDS,
+    PARAMS_RAVELLI_KTR_AIR,
+    PARAMS_RAVELLI_KTR_AIR_BLDC,
+)
+
 # Fallback for a board no profile recognises: the registers every "params"
 # board seen so far holds (status 2, room 0, set point 50, power 51), with the
 # scales of PARAMS_MODEL1 unless the module sends its own. Values may be wrong
@@ -253,12 +475,23 @@ def _bool_or_none(values: Mapping[str, Value], name: str) -> bool | None:
     return None if value is None else bool(value)
 
 
+def _extractor_speed(status: StoveStatus, values: Mapping[str, Value]) -> int | None:
+    speed = _int_or_none(values, "fan_speed")
+    # A stopped extractor reads 0, which decodes to the offset alone.
+    return 0 if speed is not None and status.is_off else speed
+
+
 class ParamsDialect:
     """Registers listed as ``[id, value]`` pairs, one category per request."""
 
     name = "params"
     # The default (first) profile, the recognised ones, then the fallback.
-    profiles: tuple[Profile, ...] = (PARAMS_MODEL1, PARAMS_MODEL0, PARAMS_GENERIC)
+    profiles: tuple[Profile, ...] = (
+        PARAMS_MODEL1,
+        PARAMS_MODEL0,
+        *RAVELLI_PROFILES,
+        PARAMS_GENERIC,
+    )
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("params"), list)
@@ -323,7 +556,7 @@ class ParamsDialect:
             flue_temperature=_int_or_none(values, "flue_temperature"),
             power_state=status,
             current_power=_int_or_none(values, "current_power"),
-            fan_speed=_int_or_none(values, "fan_speed"),
+            fan_speed=_extractor_speed(status, values),
             target_temperature=float(values[profile.target_temperature.name]),
             power_level=int(values[profile.power_level.name]),
             standby_mode=_bool_or_none(values, "standby_mode"),

@@ -52,10 +52,18 @@ class Profile:
     # Register holding alarm bits, and the alarm of each bit, lowest first.
     alarm_bits: Register | None = None
     alarm_names: tuple[StoveAlarm, ...] = ()
+    # When set, the alarm register holds the number of one alarm instead of
+    # bits: the alarm of each known number (others are ``UNKNOWN``).
+    alarm_codes: Mapping[int, StoveAlarm] | None = field(default=None, compare=False)
     # Alarm bits mean something in every status (otherwise only in alarms).
     alarms_in_every_status: bool = False
     # Absolute on/off command, for boards that have one instead of the toggle.
     power_switch: PowerSwitch | None = None
+    # Absolute on and off requests (sent to get-registers), for boards that
+    # take them instead of a register write or the toggle.
+    power_requests: tuple[Mapping[str, str], Mapping[str, str]] | None = field(
+        default=None, compare=False
+    )
     # The power toggle request, or None when the board has no toggle.
     power_toggle_request: Mapping[str, str] | None = field(
         default_factory=lambda: {"key": API_KEY_TOGGLE_POWER}, compare=False
@@ -84,6 +92,10 @@ class Profile:
         """Alarms set in the alarm register; it means nothing outside alarms."""
         if not (status.is_alarm or self.alarms_in_every_status):
             return frozenset()
+        if self.alarm_codes is not None:
+            if not bits:
+                return frozenset()
+            return frozenset({self.alarm_codes.get(bits, StoveAlarm.UNKNOWN)})
         names = self.alarm_names
         return frozenset(
             names[bit] if bit < len(names) else StoveAlarm.UNKNOWN

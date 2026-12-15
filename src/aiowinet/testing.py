@@ -116,6 +116,103 @@ SETTINGS_079: dict[str, Any] = {
     "sun": [8, 12, 150, 164, 52, 68, 68, 95],
 }
 
+# Category 2 of Ravelli boards (firmware 0.51), from answers published by
+# Greite/ha-ravelli-smart-wifi (MIT) and its users: module model (the board
+# code), register rows and the other fields of the answer (module names and
+# network fields removed). AIR-RDS: tests/fixtures/air_rds.json, stove off;
+# KTR-AIR: issue 9 (Ravelli Olympia), off; KTR-AIR BLDC: issue 1 (Ravelli
+# Flexi 7), off, and issue 10 (Flexi 9), flame present.
+RAVELLI_BOARDS: dict[str, tuple[int, dict[int, list[list[int]]], dict[str, Any]]] = {
+    "air_rds": (
+        7,
+        {2: [[0, 44], [2, 0], [3, 0], [4, 0], [5, 0], [37, 0], [50, 22], [51, 1]]},
+        {
+            "localWeb": 1,
+            "authLevel": 0,
+            "signal": 3,
+            "flame": 255,
+            "chrono": 0,
+            "alr": "",
+            "netatmo": [False, False, "", 0, 0],
+            "tsense": {"show": 0, "list": []},
+            "inetTime": [2026, 9, 29, 2, 18, 52],
+        },
+    ),
+    "ktr_air": (
+        5,
+        {
+            2: [
+                [0, 0],
+                [2, 0],
+                [3, 0],
+                [5, 0],
+                [6, 15],
+                [7, 91],
+                [8, 0],
+                [9, 2],
+                [10, 212],
+                [37, 0],
+                [50, 22],
+                [51, 2],
+                [175, 0],
+            ]
+        },
+        {
+            "localWeb": 1,
+            "authLevel": 0,
+            "signal": 2,
+            "flame": 1,
+            "chrono": 0,
+            "alr": "",
+        },
+    ),
+    "ktr_air_bldc": (
+        8,
+        {
+            2: [
+                [0, 0],
+                [2, 0],
+                [3, 0],
+                [5, 0],
+                [6, 0],
+                [7, 26],
+                [8, 0],
+                [9, 0],
+                [10, 22],
+                [37, 0],
+                [50, 19],
+                [51, 4],
+                [175, 31],
+            ]
+        },
+        {
+            "localWeb": 1,
+            "authLevel": 0,
+            "signal": 2,
+            "flame": 1,
+            "chrono": 0,
+            "alr": "",
+            "inetTime": [2026, 10, 11, 0, 18, 42],
+        },
+    ),
+}
+# Category 2 of the KTR-AIR BLDC of issue 10, flame present (status 4).
+RAVELLI_KTR_AIR_BLDC_RUNNING: list[list[int]] = [
+    [0, 0],
+    [2, 4],
+    [3, 0],
+    [5, 142],
+    [6, 17],
+    [7, 139],
+    [8, 1],
+    [9, 0],
+    [10, 100],
+    [37, 0],
+    [50, 20],
+    [51, 4],
+    [175, 4],
+]
+
 # Synthetic Thermorossi registers ([index, value]): working (3, with the
 # automatic-mode bit 2048 set), set point 21 C, room 20.5 C, power 3, fan 4,
 # flue 120 C, pellets OK, no alarm. Category 2 is the (empty) weekly schedule.
@@ -459,6 +556,29 @@ class FakeParams079Stove(FakeParamsStove):
         self.answer_fields = copy.deepcopy(PARAMS_079_FIELDS)
         self.settings = copy.deepcopy(SETTINGS_079)
         self.module_status["fwVer"] = "0.79"
+
+
+class FakeRavelliStove(FakeParamsStove):
+    """A Ravelli module with firmware 0.51 ("params" dialect, no ``bk`` field).
+
+    ``board`` is a key of ``RAVELLI_BOARDS``: ``"air_rds"``, ``"ktr_air"`` or
+    ``"ktr_air_bldc"``. Category 2 comes from a published answer; other
+    categories answer an empty list.
+    """
+
+    def __init__(self, board: str = "air_rds"):
+        model, frames, fields = RAVELLI_BOARDS[board]
+        super().__init__(frames)
+        self.model = model
+        self.answer_fields = copy.deepcopy(fields)
+        self.settings = {"fwUpdate": False, "localWeb": 1, "model": model}
+        self.module_status["fwVer"] = "0.51"
+        self.module_status["board"] = [model, 0, 0, 0]
+
+    def _registers_answer(self, frames: Any, category: int) -> dict[str, Any]:
+        answer = super()._registers_answer(frames, category)
+        del answer["bk"]
+        return answer
 
 
 class FakeRegistersStove(FakeStove):

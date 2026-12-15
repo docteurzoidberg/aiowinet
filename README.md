@@ -132,20 +132,21 @@ stove](#reporting-a-new-stove)).
 | --- | --- | --- | --- | --- |
 | `params_model1` | `params` | **Invicta** (Fontica 8, verified); recognised from `model: 1` with the answer fields of firmware 0.42 | 0.42 | **verified** on an Invicta Fontica 8, firmware 0.42 |
 | `params_model0` | `params` | module model 0 with the default customisation code (65535): stoves of other projects (Thermorossi, and others that answer the same) | 0.79 | **experimental**: from a published capture (notarobot63/thermorossi-ha issue 4) and Th3ABombs/winet-ha-integration; set point, power and toggle written as the module web application does |
+| `params_ravelli_air_rds`, `params_ravelli_ktr_air`, `params_ravelli_ktr_air_bldc` | `params` | **Ravelli** boards AIR-RDS (`model` 7), KTR-AIR (5, Olympia) and KTR-AIR BLDC (8, Flexi 7 and 9), recognised from the model and the exact register list of category 2 | 0.51 | **experimental**: from Greite/ha-ravelli-smart-wifi, whose stoves confirmed the registers and commands used here. Not yet: AIR-TOUCH (it also answers `model: 1`), KTR-HYDRO and the other boards |
 | `params_generic` | `params` | any other "params" board (Ravelli, Piazzetta, Extraflame, Stufe a Pellet Italia, other firmwares): status, room temperature, set point and power, with the scales the module sends (0.79) | any | **read only**, values may be wrong |
 | `thermorossi` | `registers` | **Thermorossi** (thermorossi-ha; the IDRA 21 hydro and Slimquadro 9 Evo share the main registers) | 0.73, 0.81 reported | **experimental**: map from other projects, not confirmed through this library yet |
 | `ram_eep_micronova` | `ram_eep` | Micronova boards answering with RAM/EEPROM addresses (reported: Duepi EVO, Bestove) | not documented | the aiopelletstove 1.x map |
 
 What each profile provides:
 
-| | `params_model1` | `params_model0` | `thermorossi` | `ram_eep_micronova` |
-| --- | --- | --- | --- | --- |
-| Room temperature, set point, power level | ✓ (half degrees) | ✓ (scales sent by the module: half degrees for the room, whole degrees for the set point) | ✓ (quarter degrees; no room probe: `None`; power written 1–5, since 0 stops some boards) | ✓ |
-| Status table | Micronova (`PowerState`) | Micronova (`PowerState`) | Thermorossi (`ThermorossiStatus`) | Micronova (`PowerState`) |
-| On and off | toggle, guarded | toggle, guarded | absolute write of register 1 | toggle, guarded |
-| Alarms | 8 named alarms, in alarm states | 8 named alarms, in alarm states (none seen yet) | 17 named alarms, in every status | last alarm code (diagnostics) |
-| Clear an alarm (`async_clear_alarm`) | ✓ (the toggle) | not established | ✓ (turning off) | not established |
-| Other | room fan 50–100 %, stand-by, buzzer | flue temperature | fan level 1–6, flue temperature, low pellets | flue temperature, current power, fan speed, fans 2 and 3, counters |
+| | `params_model1` | `params_model0` | `params_ravelli_*` | `thermorossi` | `ram_eep_micronova` |
+| --- | --- | --- | --- | --- | --- |
+| Room temperature, set point, power level | ✓ (half degrees) | ✓ (scales sent by the module: half degrees for the room, whole degrees for the set point) | ✓ (whole degrees; room in register 6 on KTR boards; set point 41 is "MAN", read only) | ✓ (quarter degrees; no room probe: `None`; power written 1–5, since 0 stops some boards) | ✓ |
+| Status table | Micronova (`PowerState`) | Micronova (`PowerState`) | one per board (`RavelliRdsStatus`, `RavelliKtrAirStatus`, `RavelliKtrBldcStatus`) | Thermorossi (`ThermorossiStatus`) | Micronova (`PowerState`) |
+| On and off | toggle, guarded | toggle, guarded | absolute (`key=022&status=1\|0`), lit from off only | absolute write of register 1 | toggle, guarded |
+| Alarms | 8 named alarms, in alarm states | 8 named alarms, in alarm states (none seen yet) | alarm number (KTR-AIR: 7 = open hatch); none on KTR-AIR BLDC | 17 named alarms, in every status | last alarm code (diagnostics) |
+| Clear an alarm (`async_clear_alarm`) | ✓ (the toggle) | not established | not established | ✓ (turning off) | not established |
+| Other | room fan 50–100 %, stand-by, buzzer | flue temperature | extractor speed (AIR-RDS) | fan level 1–6, flue temperature, low pellets | flue temperature, current power, fan speed, fans 2 and 3, counters |
 
 A stove "reported" in the table was seen by another project with the same
 answers; the library has not been tried on it. If the stove you use is

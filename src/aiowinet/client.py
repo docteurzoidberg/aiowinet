@@ -211,13 +211,18 @@ class PelletStove:
         self._answer_fields = {
             key: payload[key] for key in ("model", "name", "signal") if key in payload
         }
-        if self._profile is None or not self._profile_chosen:
-            profile = dialect.select_profile(payload)
+        self._dialect = dialect
+        if not self._profile_chosen and category == _DETECTION_CATEGORY:
+            # Boards are recognised from category 2, whose register list is
+            # specific to each board; any other read leaves the choice open.
+            self._profile = dialect.select_profile(payload)
             self._profile_chosen = True
-            _LOGGER.debug("Stove registers read with the %s profile", profile.name)
-        else:
-            profile = self._profile
-        self._dialect, self._profile = dialect, profile
+            _LOGGER.debug(
+                "Stove registers read with the %s profile", self._profile.name
+            )
+        profile = self._profile
+        if profile is None:
+            return raw
         reg = profile.power_state
         if (reg.memory, reg.reg_id) in raw:
             code = int(self._decode_register(reg, raw))
@@ -391,8 +396,10 @@ class PelletStove:
         """Turn the stove on or off when needed, judged from a read under the lock.
 
         Boards with an absolute on/off command (``Profile.power_switch``, such
-        as Thermorossi boards) get it; it is sent in every status but alarms
-        (clear them with ``async_clear_alarm``) and unknown statuses. "Off" is
+        as Thermorossi boards, or ``Profile.power_requests``, such as Ravelli
+        boards) get it; it is sent in every status but alarms (clear them with
+        ``async_clear_alarm``) and unknown statuses, and on Ravelli boards "on"
+        is sent from off only, not during final cleaning or eco stop. "Off" is
         unchanged only when the stove is off; "on" when it is on or starting.
         It is tracked as pending like a toggle, but a new command replaces a
         pending one instead of being refused: it cannot cancel it by mistake.
@@ -418,23 +425,36 @@ class PelletStove:
             dialect, profile, state = await self._read_power_state_unlocked()
             self._require_writable(profile)
             switch = profile.power_switch
-            if switch is None:
-                path, request = "/ajax/get-registers", self._toggle_request(profile)
-            else:
+            requests = profile.power_requests
+            if switch is not None:
                 raw = switch.on if on else switch.off
                 path = "/ajax/set-register"
                 request = dialect.write_request(switch.register, raw)
+            elif requests is not None:
+                path, request = "/ajax/get-registers", dict(requests[0 if on else 1])
+            else:
+                path, request = "/ajax/get-registers", self._toggle_request(profile)
+            absolute = switch is not None or requests is not None
             # A second toggle would cancel the first; an absolute command
             # simply replaces a pending one.
             pending = self._pending_outcome(state)
-            if pending is not None and switch is None:
+            if pending is not None and not absolute:
                 return pending
-            if switch is None:
+            if not absolute:
                 if state.activity in BLOCKED_ACTIVITIES:
                     return PowerCommandOutcome(PowerResult.BLOCKED, state)
                 unchanged = state.is_on == on
             else:
                 if state.activity in (Activity.ALARM, Activity.UNKNOWN):
+                    return PowerCommandOutcome(PowerResult.BLOCKED, state)
+                # Boards with on and off requests are lit from off only, as
+                # the projects that verified them do (not from final cleaning
+                # or eco stop, which restarts by itself).
+                if (
+                    requests is not None
+                    and on
+                    and state.activity in (Activity.SHUTTING_DOWN, Activity.STANDBY)
+                ):
                     return PowerCommandOutcome(PowerResult.BLOCKED, state)
                 unchanged = state.is_on if on else state.is_off
             if unchanged:

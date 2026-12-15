@@ -20,7 +20,7 @@ All notable changes to this project are documented here. The format follows
   toggle and alarm clearing raise `PelletStoveUnsupportedError` without
   sending anything. Pass `profile=` to choose a profile and write anyway.
 - A forced dialect (`dialect="params"`) still chooses its profile from the
-  first register answer; before that answer, `stove.profile` shows the
+  first answer of category 2; before that answer, `stove.profile` shows the
   dialect's default profile. When the first call writes, the client reads
   category 2 first. Dialects with one profile are unchanged.
 - On firmware 0.79, the full state no longer fails on the preferences of
@@ -39,6 +39,19 @@ All notable changes to this project are documented here. The format follows
   the module web application does. Clearing an alarm is not known yet.
 - `aiowinet.testing.SETTINGS_079` is now the real `key=019` answer of that
   module, from the same capture.
+- Ravelli profiles (experimental), firmware 0.51, from
+  Greite/ha-ravelli-smart-wifi (MIT) and the answers its users published:
+  `params_ravelli_air_rds` (board 7), `params_ravelli_ktr_air` (board 5) and
+  `params_ravelli_ktr_air_bldc` (board 8). A board is recognised from its
+  model and the exact register list of category 2 (an Invicta Lodi 8 answers
+  the same fields). Each has its own status table; set point in whole degrees
+  (41, "MAN", is read but never written); room temperature in register 6 on
+  the KTR boards; absolute on and off (`key=022&status=1|0`), sent to light
+  the stove from off only; alarm numbers on KTR-AIR; extractor speed on
+  AIR-RDS. `aiowinet.testing.FakeRavelliStove` answers the published
+  category 2 of each board.
+- `Profile.power_requests` (absolute on and off requests) and
+  `Profile.alarm_codes` (an alarm register holding one alarm number).
 
 ## [0.3.0] - 2026-12-14
 
