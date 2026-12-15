@@ -23,7 +23,8 @@ import asyncio
 import copy
 import json
 from collections.abc import Awaitable, Callable
-from typing import Any, Self
+from dataclasses import dataclass
+from typing import Any, Literal, Self
 from urllib.parse import parse_qsl
 
 from aiohttp import web
@@ -739,3 +740,49 @@ class FakeRegistersStove(FakeStove):
 
     def _write(self, data: dict[str, str]) -> None:
         self.set_register(int(data["regId"]), int(data["value"]))
+
+
+@dataclass(frozen=True)
+class FakeModule:
+    """The fake module that answers like the board of one profile.
+
+    ``frames`` says where its register answers come from: ``"published"``
+    when they are an answer of a real module, published by its owner or
+    another project (names and network fields removed), ``"synthetic"`` when
+    they were written by hand in the shape of the dialect.
+    """
+
+    cls: type[FakeStove]
+    args: tuple[str, ...]
+    frames: Literal["published", "synthetic"]
+
+    @property
+    def label(self) -> str:
+        """How to build it, as Python: ``FakeRavelliStove("air_rds")``."""
+        args = ", ".join(f'"{arg}"' for arg in self.args)
+        return f"{self.cls.__name__}({args})"
+
+    def build(self) -> FakeStove:
+        """A new fake module (not started)."""
+        factory: Callable[..., FakeStove] = self.cls
+        return factory(*self.args)
+
+
+# The fake module of each profile, by profile name. A profile missing here has
+# none (the read-only fallback for unknown boards).
+FAKE_MODULES: dict[str, FakeModule] = {
+    "params_model1": FakeModule(FakeParamsStove, (), "synthetic"),
+    "params_model0": FakeModule(FakeParams079Stove, (), "published"),
+    "params_model5_air": FakeModule(FakeParams017Stove, (), "published"),
+    "params_ravelli_air_rds": FakeModule(FakeRavelliStove, ("air_rds",), "published"),
+    "params_ravelli_ktr_air": FakeModule(FakeRavelliStove, ("ktr_air",), "published"),
+    "params_ravelli_ktr_air_bldc": FakeModule(
+        FakeRavelliStove, ("ktr_air_bldc",), "published"
+    ),
+    "params_ravelli_ktr_hydro": FakeModule(
+        FakeRavelliStove, ("ktr_hydro",), "published"
+    ),
+    "thermorossi": FakeModule(FakeRegistersStove, (), "synthetic"),
+    "ram_eep_micronova": FakeModule(FakeRamEepStove, (), "synthetic"),
+    "ram_eep_bestove": FakeModule(FakeBestoveStove, (), "published"),
+}

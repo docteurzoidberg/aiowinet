@@ -132,7 +132,16 @@ stove](#reporting-a-new-stove)).
 
 `python -m aiowinet profiles` lists the dialects and profiles of the installed
 version, with the stoves seen answering the way each profile reads
-(`--json` for a machine-readable list). It sends nothing to any module.
+(`--json` for a machine-readable list). It sends nothing to any module. For
+each profile it also gives its integration state, computed from the profile
+itself: how the board is recognised (from its answers, as the only profile of
+its dialect, or as the fallback for unknown boards), whether it only reads,
+the stove it was verified on, the fake module of `aiowinet.testing` that
+answers like the board (`FAKE_MODULES`; from a published real answer or
+synthetic), and which functions it reads or writes: status, temperatures, set
+point, power level, on/off (toggle, absolute request or register), alarms
+(bits, numbers or last alarm) and their clearing, water, ventilation,
+stand-by and counters.
 
 | Profile | Dialect | Stoves | Module firmware | Status |
 | --- | --- | --- | --- | --- |

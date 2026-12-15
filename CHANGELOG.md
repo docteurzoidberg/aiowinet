@@ -85,6 +85,15 @@ All notable changes to this project are documented here. The format follows
   `PelletStove.async_set_water_target_temperature()`.
 - `python -m aiowinet profiles` (`--json`): the dialects and profiles this
   version knows, whether each is verified and writable, and its stoves.
+- The integration state of each profile in `python -m aiowinet profiles`
+  (`integration` in `--json`): recognition (`signature`, `only_profile` or
+  `fallback`), read only, the stove it was verified on, its fake module, and
+  for each function (status, temperatures, set point, power level, on/off,
+  alarms, alarm clearing, water, ventilation, stand-by, counters) whether it
+  is read or written, with its form. Computed from the profile fields
+  (`aiowinet.listing.integration`).
+- `aiowinet.testing.FAKE_MODULES`: the fake module of each profile, and
+  whether its register answers are a published real answer or synthetic.
 
 ## [0.3.0] - 2026-12-14
 
