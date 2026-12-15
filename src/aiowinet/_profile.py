@@ -1,6 +1,6 @@
 """Stove profiles: what the registers of one kind of stove board mean."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from ._register import Register
@@ -65,6 +65,15 @@ class Profile:
     # Where the map comes from, and on which hardware it was verified, if any.
     source: str = ""
     verified_on: str = ""
+    # Recognises the board from a register answer (the first one read), when
+    # its dialect has several profiles. None: any answer of the dialect.
+    matches: Callable[[Mapping[str, object]], bool] | None = field(
+        default=None, compare=False
+    )
+    # False for a profile that only reads: the client then sends no write and
+    # no power command. A board that is not recognised gets such a profile, so
+    # that a value meant for another board is never written to it.
+    writable: bool = True
 
     @property
     def experimental(self) -> bool:

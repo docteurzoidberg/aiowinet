@@ -112,6 +112,9 @@ class PelletStove:
         self._timeout = aiohttp.ClientTimeout(total=timeout)
         self._dialect: Dialect | None = None
         self._profile: Profile | None = None
+        # A profile passed by the caller is kept; otherwise one is chosen from
+        # the first register answer, even when the dialect is forced.
+        self._profile_chosen = profile is not None
         if isinstance(profile, str):
             if profile not in PROFILES:
                 raise PelletStoveValueError(f"Unknown profile: {profile}")
@@ -127,8 +130,11 @@ class PelletStove:
             if dialect not in DIALECTS:
                 raise PelletStoveValueError(f"Unsupported dialect: {dialect}")
             self._dialect = DIALECTS[dialect]
-            # A forced dialect is read with its default (first) profile.
+            # Until the first answer, a forced dialect shows its default
+            # (first) profile; the answer may replace it.
             self._profile = self._profile or self._dialect.profiles[0]
+            # A dialect with a single profile leaves nothing to choose.
+            self._profile_chosen |= len(self._dialect.profiles) == 1
         if not power_guard > 0:
             raise PelletStoveValueError("power_guard must be positive")
         self._power_guard = power_guard
@@ -205,9 +211,12 @@ class PelletStove:
         self._answer_fields = {
             key: payload[key] for key in ("model", "name", "signal") if key in payload
         }
-        profile = self._profile or dialect.select_profile(payload)
-        if self._profile is None:
+        if self._profile is None or not self._profile_chosen:
+            profile = dialect.select_profile(payload)
+            self._profile_chosen = True
             _LOGGER.debug("Stove registers read with the %s profile", profile.name)
+        else:
+            profile = self._profile
         self._dialect, self._profile = dialect, profile
         reg = profile.power_state
         if (reg.memory, reg.reg_id) in raw:
@@ -233,7 +242,11 @@ class PelletStove:
         self,
     ) -> tuple[Dialect, Profile, dict[int, dict[RegisterKey, int]]]:
         """Return the dialect and profile, and the category read to find them."""
-        if self._dialect is not None and self._profile is not None:
+        if (
+            self._dialect is not None
+            and self._profile is not None
+            and self._profile_chosen
+        ):
             return self._dialect, self._profile, {}
         raw = await self._fetch_category_unlocked(_DETECTION_CATEGORY)
         assert self._dialect is not None and self._profile is not None
@@ -322,9 +335,19 @@ class PelletStove:
             reg, await self._fetch_category_unlocked(reg.category)
         )
 
+    @staticmethod
+    def _require_writable(profile: Profile) -> None:
+        if not profile.writable:
+            raise PelletStoveUnsupportedError(
+                f"The {profile.name} profile only reads: the stove board is not"
+                " recognised, so nothing is written to it (pass profile= to"
+                " choose one)"
+            )
+
     async def _write_unlocked(self, reg: r.Register, value: r.Value) -> r.Value:
         raw = r.encode(reg, value)
-        dialect, _, _ = await self._dialect_unlocked()
+        dialect, profile, _ = await self._dialect_unlocked()
+        self._require_writable(profile)
         response = await self._post_unlocked(
             "/ajax/set-register", dialect.write_request(reg, raw)
         )
@@ -347,8 +370,10 @@ class PelletStove:
         return dict(profile.power_toggle_request)
 
     async def _toggle_unlocked(self) -> bool:
+        _, profile, _ = await self._dialect_unlocked()
+        self._require_writable(profile)
         response = await self._post_unlocked(
-            "/ajax/get-registers", self._toggle_request(self._profile)
+            "/ajax/get-registers", self._toggle_request(profile)
         )
         if response.get("result") is not True:
             raise PelletStoveResponseError("Toggle was not acknowledged")
@@ -391,6 +416,7 @@ class PelletStove:
         """
         async with self._request_lock:
             dialect, profile, state = await self._read_power_state_unlocked()
+            self._require_writable(profile)
             switch = profile.power_switch
             if switch is None:
                 path, request = "/ajax/get-registers", self._toggle_request(profile)
@@ -441,6 +467,7 @@ class PelletStove:
         """
         async with self._request_lock:
             dialect, profile, state = await self._read_power_state_unlocked()
+            self._require_writable(profile)
             switch: PowerSwitch | None = profile.power_switch
             if switch is not None and switch.off_clears_alarm:
                 path = "/ajax/set-register"

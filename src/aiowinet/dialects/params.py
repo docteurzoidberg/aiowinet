@@ -5,9 +5,12 @@ Answer to ``key=020&category=N``::
     {"params": [[id, value], ...], "cat": N, "signal": 0-4, "model": 1, ...}
 
 Register map of module model 1, from the module's own web application and
-verified on an Invicta Fontica 8 (module firmware 0.42). Other module models
-and stove boards may use other registers: a missing register is reported as
-an error rather than guessed. See WINET-API.md for the protocol reference.
+verified on an Invicta Fontica 8 (module firmware 0.42). Other boards use
+other registers and scales, sometimes under the same ``model`` number (a
+Ravelli AIR-TOUCH board also answers ``model: 1``): a profile is chosen only
+when the whole answer looks like the board it was verified on. Any other
+board is read with ``PARAMS_GENERIC``, which never writes. See WINET-API.md
+for the protocol reference.
 """
 
 import dataclasses
@@ -67,6 +70,39 @@ ALARM_BIT_NAMES = (
 )
 
 
+# Fields seen in the register answers of other firmwares and boards (Ravelli
+# 0.51, firmware 0.17 and 0.79, ...), never in those of the board
+# PARAMS_MODEL1 was verified on: firmware 0.42 sends cat, signal, bk,
+# authLevel, model and name only.
+FOREIGN_ANSWER_FIELDS = frozenset(
+    {
+        "alr",
+        "board",
+        "chrono",
+        "custom",
+        "flame",
+        "isOld",
+        "localWeb",
+        "logTemp",
+        "netatmo",
+        "numPower",
+        "setTempDiv",
+        "stoveName",
+        "tempDiv",
+        "tsense",
+    }
+)
+
+
+def is_model1_board(payload: Mapping[str, object]) -> bool:
+    """Tell whether a register answer comes from the board of PARAMS_MODEL1."""
+    return (
+        payload.get("model") == 1
+        and "bk" in payload
+        and FOREIGN_ANSWER_FIELDS.isdisjoint(payload)
+    )
+
+
 PARAMS_MODEL1 = Profile(
     name="params_model1",
     dialect="params",
@@ -84,17 +120,32 @@ PARAMS_MODEL1 = Profile(
     alarm_clear_request={"key": API_KEY_TOGGLE_POWER},
     source="WiNET module web application, module model 1",
     verified_on="Invicta Fontica 8, module firmware 0.42",
+    matches=is_model1_board,
+)
+
+# Fallback for a board no profile recognises: the registers every "params"
+# board seen so far holds (status 2, room 0, set point 50, power 51), with the
+# scales of PARAMS_MODEL1 unless the module sends its own. Values may be wrong
+# on such a board (several keep the room temperature elsewhere, in whole
+# degrees), so nothing is ever written: no register, no power command.
+PARAMS_GENERIC = Profile(
+    name="params_generic",
+    dialect="params",
+    status=PowerState,
+    power_state=POWER_STATE,
+    target_temperature=TARGET_TEMPERATURE,
+    power_level=POWER_LEVEL,
+    state_registers=(ROOM_TEMPERATURE, POWER_STATE, TARGET_TEMPERATURE, POWER_LEVEL),
+    power_toggle_request=None,
+    source="registers common to the params boards reported by other projects",
+    verified_on="",
+    writable=False,
 )
 
 
 def decode_alarms(power_state: StoveStatus, bits: int) -> frozenset[StoveAlarm]:
     """Alarms set in register 3; it means nothing outside alarm states."""
     return PARAMS_MODEL1.decode_alarms(power_state, bits)
-
-
-# Customisation code (model variant) whose tables this profile decodes; the
-# module web application switches tables for about a hundred other codes.
-DEFAULT_CUSTOM_CODE = 65535
 
 
 def _positive(payload: Mapping[str, object], key: str) -> float | None:
@@ -156,29 +207,25 @@ class ParamsDialect:
     """Registers listed as ``[id, value]`` pairs, one category per request."""
 
     name = "params"
-    profiles: tuple[Profile, ...] = (PARAMS_MODEL1,)
+    # The default (first) profile, the recognised ones, then the fallback.
+    profiles: tuple[Profile, ...] = (PARAMS_MODEL1, PARAMS_GENERIC)
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("params"), list)
 
     def select_profile(self, payload: Mapping[str, object]) -> Profile:
-        model = payload.get("model")
-        if model != 1:
-            _LOGGER.warning(
-                "Module model %r: reading it with the %s profile, verified on"
-                " module model 1 only",
-                model,
-                PARAMS_MODEL1.name,
-            )
-        custom = payload.get("custom")
-        if custom not in (None, DEFAULT_CUSTOM_CODE):
-            _LOGGER.warning(
-                "Module customisation code %r: statuses and alarms are decoded"
-                " with the tables of code %d, and may be named wrongly",
-                custom,
-                DEFAULT_CUSTOM_CODE,
-            )
-        return with_module_scales(PARAMS_MODEL1, payload)
+        for profile in self.profiles:
+            if profile.matches is not None and profile.matches(payload):
+                return with_module_scales(profile, payload)
+        _LOGGER.warning(
+            "Stove board not recognised (module model %r, customisation code %r):"
+            " read only, with the %s profile; values may be wrong. Please report"
+            " the module answers (python -m aiowinet report)",
+            payload.get("model"),
+            payload.get("custom"),
+            PARAMS_GENERIC.name,
+        )
+        return with_module_scales(PARAMS_GENERIC, payload)
 
     def parse_registers(
         self, payload: Mapping[str, object], category: int

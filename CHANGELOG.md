@@ -4,6 +4,37 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **"params" boards are recognised from the whole answer, not from `model`
+  alone.** `params_model1` is chosen only for `model: 1` with the answer fields
+  of firmware 0.42 (`bk`, none of the fields other firmwares and boards send):
+  a Ravelli AIR-TOUCH board also answers `model: 1`, with other registers and
+  scales. Any other board (other model, firmware 0.79 with its scales and
+  customisation code, Ravelli 0.51...) is read with the new `params_generic`
+  profile instead of `params_model1`, with a warning.
+- **A board that is not recognised is never written to.** `params_generic` is
+  read only (`Profile.writable` is false): writes, power commands, the raw
+  toggle and alarm clearing raise `PelletStoveUnsupportedError` without
+  sending anything. Pass `profile=` to choose a profile and write anyway.
+- A forced dialect (`dialect="params"`) still chooses its profile from the
+  first register answer; before that answer, `stove.profile` shows the
+  dialect's default profile. When the first call writes, the client reads
+  category 2 first. Dialects with one profile are unchanged.
+- On firmware 0.79, the full state no longer fails on the preferences of
+  category 11: `params_generic` reads category 2 only.
+
+### Added
+
+- `Profile.matches` (recognises a board from a register answer) and
+  `Profile.writable`; `aiowinet.dialects.params.is_model1_board`.
+
+### Removed
+
+- `aiowinet.dialects.params.DEFAULT_CUSTOM_CODE`, no longer used.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

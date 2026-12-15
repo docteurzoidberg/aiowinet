@@ -29,23 +29,97 @@ async def test_profile_is_chosen_with_the_dialect(stove_server, params_server):
         assert stove.profile.name == "ram_eep_micronova"
 
 
-async def test_another_module_model_is_read_with_a_warning(params_server, caplog):
-    params_server.body = None
+async def test_another_module_model_is_read_only(params_server, caplog):
+    params_server.answer_fields = {"model": 2}
+    async with PelletStove(params_server.host) as stove:
+        state = await stove.async_get_state()
+        assert stove.profile is PROFILES["params_generic"]
+        with pytest.raises(PelletStoveUnsupportedError, match="only reads"):
+            await stove.async_set_power_level(3)
+    assert state.power_level == 2
+    assert "not recognised (module model 2" in caplog.text
+    assert {req["key"] for req in params_server.requests} == {"020"}
+
+
+# Register answer fields of the verified board (Invicta Fontica 8, firmware
+# 0.42), read on 2026-12-15, and of a Ravelli AIR-TOUCH board, which also
+# answers model 1 (Greite/ha-ravelli-smart-wifi, firmware 0.51).
+FONTICA_FIELDS = {"cat": 2, "signal": 2, "bk": 0, "authLevel": 0, "model": 1}
+RAVELLI_FIELDS = {
+    "localWeb": 1,
+    "cat": 2,
+    "authLevel": 0,
+    "signal": 2,
+    "model": 1,
+    "flame": 0,
+    "chrono": 0,
+    "alr": "",
+}
+
+
+def test_model1_board_signature():
+    assert p.is_model1_board({**FONTICA_FIELDS, "name": "Poele salon", "params": []})
+    assert not p.is_model1_board(RAVELLI_FIELDS)
+    assert not p.is_model1_board({**FONTICA_FIELDS, "model": 2})
+    assert not p.is_model1_board({**FONTICA_FIELDS, "tempDiv": 0.5})
+    no_bk = dict(FONTICA_FIELDS)
+    del no_bk["bk"]
+    assert not p.is_model1_board(no_bk)
+
+
+async def test_model1_answer_of_another_board_is_read_only(params_server):
+    # Same model number, other registers: writing params_model1 values would
+    # set a Ravelli AIR-TOUCH to twice the requested temperature.
     original = params_server._registers_answer
 
     def answer(frames, category):
-        return {**original(frames, category), "model": 2}
+        fields = original(frames, category)
+        del fields["bk"]
+        return {**fields, **RAVELLI_FIELDS, "cat": category}
 
     params_server._registers_answer = answer
     async with PelletStove(params_server.host) as stove:
         await stove.async_get_state()
-        assert stove.profile is not None
-        assert stove.profile.name == "params_model1"
-    assert "Module model 2" in caplog.text
+        assert stove.profile is PROFILES["params_generic"]
+        with pytest.raises(PelletStoveUnsupportedError, match="only reads"):
+            await stove.async_set_target_temperature(20)
+    assert {req["key"] for req in params_server.requests} == {"020"}
+
+
+async def test_forced_dialect_still_recognises_the_board(params_server):
+    params_server.answer_fields = {"model": 2}
+    async with PelletStove(params_server.host, dialect="params") as stove:
+        # Until the first answer, the default profile of the dialect.
+        assert stove.profile is PROFILES["params_model1"]
+        with pytest.raises(PelletStoveUnsupportedError, match="only reads"):
+            await stove.async_set_target_temperature(20)
+        assert stove.profile is PROFILES["params_generic"]
+    assert [req["key"] for req in params_server.requests] == ["020"]
+
+
+async def test_forced_dialect_on_the_verified_board(params_server):
+    async with PelletStove(params_server.host, dialect="params") as stove:
+        assert await stove.async_set_target_temperature(21) == 21.0
+        assert stove.profile is PROFILES["params_model1"]
+    # The first answer chooses the profile before anything is written.
+    assert [req["key"] for req in params_server.requests] == ["020", "002", "020"]
+
+
+async def test_forced_profile_writes_on_any_board(params_server):
+    # A caller who passes a profile takes responsibility for it.
+    params_server.answer_fields = {"model": 2}
+    async with PelletStove(params_server.host, profile="params_model1") as stove:
+        assert await stove.async_set_target_temperature(21) == 21.0
+        assert stove.profile is PROFILES["params_model1"]
 
 
 def test_profiles_by_name():
-    assert set(PROFILES) == {"params_model1", "ram_eep_micronova", "thermorossi"}
+    assert set(PROFILES) == {
+        "params_model1",
+        "params_generic",
+        "ram_eep_micronova",
+        "thermorossi",
+    }
     for name, profile in PROFILES.items():
         assert profile.name == name
         assert profile.source

@@ -54,7 +54,7 @@ print(f"Power state: {state.power_state.label}")
 
 | API | Purpose |
 | --- | --- |
-| `PelletStove(host, *, session=None, timeout=5.0, dialect=None, profile=None, power_guard=900.0)` | Create a client for a hostname or address with optional port. The answer format (dialect) and the register map (profile) are recognised on the first read; force them with `dialect="ram_eep"`, `profile="params_model1"` or your own `Profile`. `power_guard` is explained under `async_set_power`. |
+| `PelletStove(host, *, session=None, timeout=5.0, dialect=None, profile=None, power_guard=900.0)` | Create a client for a hostname or address with optional port. The answer format (dialect) and the register map (profile) are recognised on the first read; force them with `dialect="ram_eep"`, `profile="params_model1"` or your own `Profile`. A forced dialect still chooses its profile from the first answer; a forced profile is used as is, writes included. `power_guard` is explained under `async_set_power`. |
 | `module_model`, `module_name`, `module_signal` | Module model number, name and Wi-Fi level (0–4) sent along with the last register answer, or `None` when the module does not send them (the `params` dialect does). |
 | `dialect`, `profile` | Name of the dialect the stove speaks (`"ram_eep"`, `"params"` or `"registers"`), and the `Profile` it is read with, or `None` before the first read. |
 | `async_set_target_temperature(value)`, `async_set_power_level(level)` | Set the room set point (whole degrees in `ram_eep`, half degrees in `params`) or the power level, and return the readback. |
@@ -116,11 +116,22 @@ which scale, which status table and which alarms apply. Profiles are data
 (`Profile`), listed by name in `PROFILES`. The client recognises the dialect
 and chooses the profile on its first read; `stove.profile` tells which one.
 
+A profile is chosen only when the whole answer looks like the board it was
+verified on, not from the `model` number alone: other boards reuse the same
+numbers with other registers (a Ravelli AIR-TOUCH answers `model: 1` and keeps
+its set point in whole degrees, where the Invicta board uses half degrees). A
+board no profile recognises is read with `params_generic` and a warning: the
+values may be wrong, and **nothing is written** (writes and power commands
+raise `PelletStoveUnsupportedError`). Pass `profile=` to write anyway, at your
+own risk, and please report the board (see [Reporting a new
+stove](#reporting-a-new-stove)).
+
 ### Which profile for which stove
 
 | Profile | Dialect | Stoves | Module firmware | Status |
 | --- | --- | --- | --- | --- |
-| `params_model1` | `params` | **Invicta** (Fontica 8, verified). Other projects report the same answers on Ravelli, Piazzetta and Stufe a Pellet Italia stoves, and on Thermorossi stoves with firmware 0.43 or 0.79 | 0.42 verified; 0.17, 0.43, 0.51, 0.79 reported (on 0.79 the module sends its own scales with the values: they are applied) | **verified** on an Invicta Fontica 8, firmware 0.42 |
+| `params_model1` | `params` | **Invicta** (Fontica 8, verified); recognised from `model: 1` with the answer fields of firmware 0.42 | 0.42 | **verified** on an Invicta Fontica 8, firmware 0.42 |
+| `params_generic` | `params` | any other "params" board (Ravelli, Piazzetta, Extraflame, Stufe a Pellet Italia, other firmwares): status, room temperature, set point and power, with the scales the module sends (0.79) | any | **read only**, values may be wrong |
 | `thermorossi` | `registers` | **Thermorossi** (thermorossi-ha; the IDRA 21 hydro and Slimquadro 9 Evo share the main registers) | 0.73, 0.81 reported | **experimental**: map from other projects, not confirmed through this library yet |
 | `ram_eep_micronova` | `ram_eep` | Micronova boards answering with RAM/EEPROM addresses (reported: Duepi EVO, Bestove) | not documented | the aiopelletstove 1.x map |
 
