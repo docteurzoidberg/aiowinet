@@ -5,13 +5,17 @@ import dataclasses
 import pytest
 
 from aiowinet import (
+    CLEAR_BY_POWER_OFF,
     PROFILES,
     Activity,
+    AlarmBits,
+    AlarmCodes,
     PelletStove,
     PelletStoveUnsupportedError,
     PelletStoveValueError,
     PowerResult,
     PowerState,
+    StoveAlarm,
 )
 from aiowinet.dialects import params as p
 
@@ -65,6 +69,24 @@ def test_model1_board_signature():
     no_bk = dict(FONTICA_FIELDS)
     del no_bk["bk"]
     assert not p.is_model1_board(no_bk)
+    # A field no answer of firmware 0.42 holds, even one never seen anywhere:
+    # another board or another firmware, read only.
+    assert not p.is_model1_board({**FONTICA_FIELDS, "params": [], "newField": 1})
+
+
+def test_model1_board_signature_real_answer():
+    # Category 2 of the Invicta Fontica 8 (firmware 0.42), read on 2026-12-15
+    # with the module name replaced.
+    answer = {
+        "params": [[0, 42], [1, 6], [2, 7], [3, 0], [50, 42], [51, 2], [242, 0]],
+        "cat": 2,
+        "signal": 2,
+        "bk": 0,
+        "authLevel": 0,
+        "model": 1,
+        "name": "Stove",
+    }
+    assert p.is_model1_board(answer)
 
 
 async def test_model1_answer_of_another_board_is_read_only(params_server):
@@ -163,7 +185,7 @@ async def test_caller_provided_profile(params_server):
         target_temperature=target,
         state_registers=(p.ROOM_TEMPERATURE, p.POWER_STATE, target, p.POWER_LEVEL),
         room_fan=None,
-        alarm_bits=None,
+        alarm_register=None,
         verified_on="",
     )
     params_server.set_register(242, 21)
@@ -219,3 +241,63 @@ def test_every_known_profile_but_the_generic_one_names_stoves():
     for name, profile in PROFILES.items():
         assert bool(profile.stoves) == (name != "params_generic"), name
         assert all(stove and stove == stove.strip() for stove in profile.stoves)
+
+
+_MODEL1 = PROFILES["params_model1"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        # G1: the params dialect reads the room temperature of every state.
+        (
+            {"state_registers": (p.POWER_STATE, p.TARGET_TEMPERATURE, p.POWER_LEVEL)},
+            "reads air_temperature",
+        ),
+        ({"state_registers": (p.ROOM_TEMPERATURE, p.POWER_STATE)}, "power_level"),
+        (
+            {"state_registers": p.PREFERENCE_REGISTERS},
+            r"power_state \(power_state\) is not in state_registers",
+        ),
+        (
+            {"state_registers": tuple(r for r in p.REGISTERS if r is not p.ALARM_BITS)},
+            "alarm_register",
+        ),
+        ({"alarm_clear": CLEAR_BY_POWER_OFF}, "needs an absolute power command"),
+        (
+            {"power": None, "alarm_clear": CLEAR_BY_POWER_OFF},
+            "needs an absolute power command",
+        ),
+        ({"alarm_register": AlarmBits(p.ALARM_BITS, ())}, "use AlarmCodes"),
+    ],
+)
+def test_incoherent_profile_is_refused(changes, problem):
+    with pytest.raises(PelletStoveValueError, match=problem):
+        dataclasses.replace(_MODEL1, name="broken", **changes)
+
+
+def test_ram_eep_profile_needs_what_its_dialect_reads():
+    with pytest.raises(PelletStoveValueError, match="reads current_power"):
+        dataclasses.replace(
+            PROFILES["ram_eep_micronova"],
+            state_registers=tuple(
+                reg
+                for reg in PROFILES["ram_eep_micronova"].state_registers
+                if reg.name != "current_power"
+            ),
+        )
+
+
+def test_alarm_codes_and_bits_are_exclusive():
+    """One alarm register: bits with names, or numbers with a table."""
+    codes = AlarmCodes(p.ALARM_BITS, {7: StoveAlarm.OPEN_PELLET_COMPARTMENT})
+    status = PowerState.ALARM
+    profile = dataclasses.replace(_MODEL1, alarm_register=codes)
+    assert profile.decode_alarms(status, 7) == {StoveAlarm.OPEN_PELLET_COMPARTMENT}
+    assert profile.decode_alarms(status, 3) == {StoveAlarm.UNKNOWN}
+    assert _MODEL1.decode_alarms(status, 3) == {
+        StoveAlarm.SMOKE_PROBE_FAILURE,
+        StoveAlarm.SMOKE_OVERTEMPERATURE,
+    }
+    assert not hasattr(profile, "alarm_bits")
+    assert not hasattr(profile, "alarm_codes")

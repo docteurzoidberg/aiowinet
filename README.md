@@ -183,8 +183,9 @@ The tables above are generated from the profiles themselves; a test fails when
 they are out of date (`python scripts/update_readme.py` rewrites them). Notes
 per profile:
 
-- `params_model1`: recognised from `model: 1` with the answer fields of
-  firmware 0.42 (`bk`, none of the fields other firmwares send). Room and set
+- `params_model1`: recognised from `model: 1` with exactly the answer fields
+  of firmware 0.42 (`params`, `cat`, `signal`, `bk`, `authLevel`, `model`,
+  `name`): an answer with any other field is read only. Room and set
   point in half degrees; room fan 50–100 %, stand-by, buzzer; in alarm, the
   toggle clears the alarm, as the stove's panel does.
 - `params_model0`: module model 0 with the default customisation code (65535),
@@ -238,10 +239,18 @@ your module (`key=020` for each category).
 Each board numbers its statuses its own way: a profile's status table
 (`StoveStatus`, `PowerState` for Micronova boards) gives each code a label and
 an `Activity` (off, starting, on, shutting down, standby, alarm, unknown), and
-the power commands reason on activities only. To try a stove the library does
-not know yet, build a `Profile` (for instance with `dataclasses.replace` on a
-close one) and pass it as `profile=`; once it works, please propose it
-upstream.
+the power commands reason on activities only. A profile also says how the
+board is turned on and off (`power`: `PowerToggle`, `PowerRequests` or
+`PowerSwitch`, each with the activities it is sent from), how an alarm is
+cleared (`alarm_clear`: a request, or `CLEAR_BY_POWER_OFF`) and how alarms
+are reported (`alarm_register`: `AlarmBits` or `AlarmCodes`).
+
+To try a stove the library does not know yet, build a `Profile` (for
+instance with `dataclasses.replace` on a close one) and pass it as
+`profile=`; a profile that does not hold together (a register the dialect
+needs is not read, clearing by power off without an absolute command...) is
+refused when it is built, with `PelletStoveValueError`. Once it works, please
+propose it upstream.
 
 ## Testing your code
 

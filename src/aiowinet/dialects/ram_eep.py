@@ -7,7 +7,7 @@ Answer to ``key=020&category=N``::
 
 from collections.abc import Mapping
 
-from .._profile import Profile
+from .._profile import AlarmBits, Profile
 from .._register import Memory, Register, Value
 from ..const import API_KEY_SET_REGISTER
 from ..exceptions import PelletStoveResponseError
@@ -105,8 +105,8 @@ RAM_EEP_MICRONOVA = Profile(
     power_level=POWER_LEVEL,
     state_registers=COMMON_REGISTERS + PREFERENCE_REGISTERS,
     diagnostic_registers=DIAGNOSTIC_REGISTERS,
-    # Not established for this dialect yet (the toggle, or key=025?).
-    alarm_clear_request=None,
+    # Clearing an alarm is not established for this dialect yet (the toggle,
+    # or key=025?).
     source="aiowinet 1.x register map",
     verified_on="the aiowinet 1.x author's stove (model not documented)",
     stoves=("Duepi: EVO",),
@@ -121,9 +121,7 @@ RAM_EEP_BESTOVE = Profile(
     power_level=POWER_LEVEL,
     # Category 2 only: the other categories of this board were never published.
     state_registers=COMMON_REGISTERS + (ALARM_BITS,),
-    alarm_bits=ALARM_BITS,
-    alarm_names=ALARM_BIT_NAMES,
-    alarm_clear_request=None,
+    alarm_register=AlarmBits(ALARM_BITS, ALARM_BIT_NAMES),
     source=(
         "renebigot/homebridge-plugin-bestove-winet and cesar7delta/homebridge-bestove"
         " (Apache-2.0), bestove_api.md: category 2 answer of a Bestove module"
@@ -194,11 +192,12 @@ class RamEepDialect:
         fans = values.get("fan_regulation")
         fan2, fan3 = (None, None) if fans is None else unpack_fans(int(fans))
         off = power_state.is_off or not power_state.is_known
+        alarm_register = profile.alarm_register
         alarms = (
             None
-            if profile.alarm_bits is None
+            if alarm_register is None
             else profile.decode_alarms(
-                power_state, int(values[profile.alarm_bits.name])
+                power_state, int(values[alarm_register.register.name])
             )
         )
 

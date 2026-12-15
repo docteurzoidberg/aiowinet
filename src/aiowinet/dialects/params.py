@@ -17,7 +17,7 @@ import dataclasses
 import logging
 from collections.abc import Callable, Mapping
 
-from .._profile import Profile
+from .._profile import AlarmBits, AlarmCodes, PowerRequests, Profile
 from .._register import Register, Value
 from ..const import API_KEY_SET_REGISTER, API_KEY_TOGGLE_POWER
 from ..exceptions import PelletStoveResponseError
@@ -68,29 +68,17 @@ ALARM_BIT_NAMES = (
     StoveAlarm.THERMAL_SAFETY,
     StoveAlarm.OPEN_PELLET_COMPARTMENT,
 )
+MICRONOVA_ALARMS = AlarmBits(ALARM_BITS, ALARM_BIT_NAMES)
 
 
-# Fields seen in the register answers of other firmwares and boards (Ravelli
-# 0.51, firmware 0.17 and 0.79, ...), never in those of the board
-# PARAMS_MODEL1 was verified on: firmware 0.42 sends cat, signal, bk,
-# authLevel, model and name only.
-FOREIGN_ANSWER_FIELDS = frozenset(
-    {
-        "alr",
-        "board",
-        "chrono",
-        "custom",
-        "flame",
-        "isOld",
-        "localWeb",
-        "logTemp",
-        "netatmo",
-        "numPower",
-        "setTempDiv",
-        "stoveName",
-        "tempDiv",
-        "tsense",
-    }
+# The only fields of the register answers of the board PARAMS_MODEL1 was
+# verified on (firmware 0.42, every category). A board is recognised only
+# when it sends these and nothing else: an answer with any other field (as
+# other firmwares and boards send: tempDiv, custom, board, stoveName...) is
+# not this board, even with ``model: 1``. A module update that adds a field
+# therefore makes the stove read only until a new version knows it.
+MODEL1_ANSWER_FIELDS = frozenset(
+    {"params", "cat", "signal", "bk", "authLevel", "model", "name"}
 )
 
 
@@ -99,7 +87,7 @@ def is_model1_board(payload: Mapping[str, object]) -> bool:
     return (
         payload.get("model") == 1
         and "bk" in payload
-        and FOREIGN_ANSWER_FIELDS.isdisjoint(payload)
+        and MODEL1_ANSWER_FIELDS.issuperset(payload)
     )
 
 
@@ -113,11 +101,10 @@ PARAMS_MODEL1 = Profile(
     state_registers=REGISTERS,
     room_fan=ROOM_FAN,
     standby_mode=STANDBY_MODE,
-    alarm_bits=ALARM_BITS,
-    alarm_names=ALARM_BIT_NAMES,
+    alarm_register=MICRONOVA_ALARMS,
     # The power toggle: in alarm it clears the alarm and starts the final
     # cleaning, as the stove's panel and the module web application do.
-    alarm_clear_request={"key": API_KEY_TOGGLE_POWER},
+    alarm_clear={"key": API_KEY_TOGGLE_POWER},
     source="WiNET module web application, module model 1",
     verified_on="Invicta Fontica 8, module firmware 0.42",
     stoves=("Invicta: Fontica 8",),
@@ -159,10 +146,8 @@ PARAMS_MODEL0 = Profile(
         MODEL0_TARGET_TEMPERATURE,
         POWER_LEVEL,
     ),
-    alarm_bits=ALARM_BITS,
-    alarm_names=ALARM_BIT_NAMES,
+    alarm_register=MICRONOVA_ALARMS,
     # How to clear an alarm on this board has not been seen yet.
-    alarm_clear_request=None,
     source=(
         "notarobot63/thermorossi-ha (MIT), issue 4: capture of a firmware 0.79"
         " module, model 0, customisation code 65535 (lighting, set point and"
@@ -335,10 +320,13 @@ RAVELLI_KTR_ROOM_TEMPERATURE = Register(
 RAVELLI_EXTRACTOR_SPEED = Register(
     "fan_speed", "param", 5, read_only=True, scale=10, offset=250
 )
-# Absolute on and off, confirmed on every Ravelli board above.
-RAVELLI_POWER_REQUESTS = (
-    {"key": API_KEY_TOGGLE_POWER, "status": "1"},
-    {"key": API_KEY_TOGGLE_POWER, "status": "0"},
+# Absolute on and off, confirmed on every Ravelli board above. The stove is
+# lit from off only, as the projects that verified them do: not from final
+# cleaning or eco stop, which restarts by itself.
+RAVELLI_POWER = PowerRequests(
+    on={"key": API_KEY_TOGGLE_POWER, "status": "1"},
+    off={"key": API_KEY_TOGGLE_POWER, "status": "0"},
+    on_from=frozenset({Activity.OFF}),
 )
 _RAVELLI_SOURCE = "Greite/ha-ravelli-smart-wifi (MIT), docs/hardware-verification.md"
 
@@ -358,10 +346,8 @@ PARAMS_RAVELLI_AIR_RDS = Profile(
         POWER_LEVEL,
     ),
     # Register 3 read 255 in the only alarm seen, with no alarm text.
-    alarm_bits=ALARM_BITS,
-    alarm_codes={},
-    power_requests=RAVELLI_POWER_REQUESTS,
-    power_toggle_request=None,
+    alarm_register=AlarmCodes(ALARM_BITS),
+    power=RAVELLI_POWER,
     source=f"{_RAVELLI_SOURCE}; capture tests/fixtures/air_rds.json",
     verified_on="",
     stoves=("Ravelli: AIR-RDS board",),
@@ -399,11 +385,9 @@ PARAMS_RAVELLI_KTR_HYDRO = Profile(
         RAVELLI_HYDRO_MIN_MAX,
     ),
     # Register 3 read 0 in every download; no alarm was seen on this board.
-    alarm_bits=ALARM_BITS,
-    alarm_codes={},
+    alarm_register=AlarmCodes(ALARM_BITS),
     water_target_temperature=RAVELLI_HYDRO_WATER_TARGET,
-    power_requests=RAVELLI_POWER_REQUESTS,
-    power_toggle_request=None,
+    power=RAVELLI_POWER,
     source=(
         f"{_RAVELLI_SOURCE}; categories 0 to 12 posted in its issue 2, status"
         " codes, water and room temperatures read on the remote; on and off,"
@@ -431,10 +415,8 @@ PARAMS_RAVELLI_KTR_AIR = Profile(
         POWER_LEVEL,
     ),
     # Register 3 holds the alarm number: 7 with "AL7" (filling hatch open).
-    alarm_bits=ALARM_BITS,
-    alarm_codes={7: StoveAlarm.OPEN_PELLET_COMPARTMENT},
-    power_requests=RAVELLI_POWER_REQUESTS,
-    power_toggle_request=None,
+    alarm_register=AlarmCodes(ALARM_BITS, {7: StoveAlarm.OPEN_PELLET_COMPARTMENT}),
+    power=RAVELLI_POWER,
     source=f"{_RAVELLI_SOURCE}; capture in its issue 9 (Ravelli Olympia)",
     verified_on="",
     stoves=("Ravelli: Olympia",),
@@ -454,8 +436,7 @@ PARAMS_RAVELLI_KTR_AIR_BLDC = Profile(
         RAVELLI_TARGET_TEMPERATURE,
         POWER_LEVEL,
     ),
-    power_requests=RAVELLI_POWER_REQUESTS,
-    power_toggle_request=None,
+    power=RAVELLI_POWER,
     source=(
         f"{_RAVELLI_SOURCE}; captures in its issues 1 and 10 (Ravelli Flexi 7"
         " and 9); grevaillot/dev.ppp0.poele (WTFPL), SPEC.md"
@@ -507,9 +488,7 @@ PARAMS_MODEL5_AIR = Profile(
         MODEL5_TARGET_TEMPERATURE,
         POWER_LEVEL,
     ),
-    alarm_bits=ALARM_BITS,
-    alarm_names=ALARM_BIT_NAMES,
-    alarm_clear_request=None,
+    alarm_register=MICRONOVA_ALARMS,
     source=(
         "notarobot63/thermorossi-ha (MIT): diagnostics in issues 1 and 5 (set"
         " point written from Home Assistant, shown halved before its fix, then"
@@ -533,7 +512,7 @@ PARAMS_GENERIC = Profile(
     target_temperature=TARGET_TEMPERATURE,
     power_level=POWER_LEVEL,
     state_registers=(ROOM_TEMPERATURE, POWER_STATE, TARGET_TEMPERATURE, POWER_LEVEL),
-    power_toggle_request=None,
+    power=None,
     source="registers common to the params boards reported by other projects",
     verified_on="",
     writable=False,
@@ -672,10 +651,13 @@ class ParamsDialect:
         self, profile: Profile, values: Mapping[str, Value], include_diagnostics: bool
     ) -> StoveState:
         status = profile.status(int(values[profile.power_state.name]))
+        alarm_register = profile.alarm_register
         alarms = (
             None
-            if profile.alarm_bits is None
-            else profile.decode_alarms(status, int(values[profile.alarm_bits.name]))
+            if alarm_register is None
+            else profile.decode_alarms(
+                status, int(values[alarm_register.register.name])
+            )
         )
         return StoveState(
             air_temperature=float(values["air_temperature"]),

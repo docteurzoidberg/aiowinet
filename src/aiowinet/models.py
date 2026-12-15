@@ -105,8 +105,8 @@ _MICRONOVA_STATUSES: dict[int, tuple[str, Activity]] = {
     9: ("alarm_memory", Activity.ALARM),
 }
 ALARM_STATES = frozenset(state for state in PowerState if state.is_alarm)
-# Activities in which ``async_set_power`` sends nothing: the effect of a power
-# command there is undocumented or unsafe.
+# Activities in which the power toggle is never sent (``PowerToggle``): the
+# effect of a toggle there is undocumented or unsafe.
 BLOCKED_ACTIVITIES = frozenset(
     {Activity.SHUTTING_DOWN, Activity.STANDBY, Activity.ALARM, Activity.UNKNOWN}
 )

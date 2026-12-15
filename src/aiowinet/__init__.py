@@ -1,6 +1,14 @@
 """Async pellet stove register client."""
 
-from ._profile import PowerSwitch, Profile
+from ._profile import (
+    CLEAR_BY_POWER_OFF,
+    AlarmBits,
+    AlarmCodes,
+    PowerRequests,
+    PowerSwitch,
+    PowerToggle,
+    Profile,
+)
 from .client import DEFAULT_POWER_GUARD, PelletStove
 from .dialects import PROFILES
 from .discovery import (
@@ -39,11 +47,14 @@ from .registers import Register
 __all__ = [
     "ALARM_STATES",
     "BLOCKED_ACTIVITIES",
+    "CLEAR_BY_POWER_OFF",
     "DEFAULT_POWER_GUARD",
     "DISCOVERY_PORT",
     "PROFILES",
     "TOGGLE_BLOCKED_STATES",
     "Activity",
+    "AlarmBits",
+    "AlarmCodes",
     "DiscoveredModule",
     "FanRegulation",
     "ModuleInfo",
@@ -58,9 +69,11 @@ __all__ = [
     "PelletStoveUnsupportedError",
     "PelletStoveValueError",
     "PowerCommandOutcome",
+    "PowerRequests",
     "PowerResult",
     "PowerState",
     "PowerSwitch",
+    "PowerToggle",
     "Profile",
     "Register",
     "StoveAlarm",

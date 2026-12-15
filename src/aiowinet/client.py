@@ -11,7 +11,14 @@ import aiohttp
 
 from . import registers as r
 from ._http import base_url, parse_json
-from ._profile import PowerSwitch, Profile
+from ._profile import (
+    CLEAR_BY_POWER_OFF,
+    PowerCommand,
+    PowerRequests,
+    PowerSwitch,
+    PowerToggle,
+    Profile,
+)
 from .const import (
     API_KEY_GET_REGISTERS,
     API_KEY_SET_REGISTER,
@@ -31,7 +38,6 @@ from .exceptions import (
     PelletStoveValueError,
 )
 from .models import (
-    BLOCKED_ACTIVITIES,
     Activity,
     FanRegulation,
     ModuleInfo,
@@ -50,6 +56,9 @@ _DETECTION_CATEGORY = 2
 # final cleaning, then off). An alarm ends an on or off attempt either way.
 _CONFIRMS_ON = frozenset({Activity.STARTING, Activity.ON})
 _CONFIRMS_OFF = frozenset({Activity.SHUTTING_DOWN, Activity.OFF})
+# Power commands are never sent in these, whatever the profile says: an alarm
+# is cleared by async_clear_alarm, and an unknown status may be anything.
+_NEVER_SENT_FROM = frozenset({Activity.ALARM, Activity.UNKNOWN})
 
 
 @dataclass(frozen=True, slots=True)
@@ -331,18 +340,35 @@ class PelletStove:
             return await self._write_unlocked(reg, value)
 
     @staticmethod
-    def _toggle_request(profile: Profile) -> dict[str, str]:
-        if profile.power_toggle_request is None:
+    def _require_power(profile: Profile) -> PowerCommand:
+        if profile.power is None:
             raise PelletStoveUnsupportedError(
-                f"The {profile.name} profile has no power toggle"
+                f"Turning the stove on and off is not known for the {profile.name}"
+                " profile"
             )
-        return dict(profile.power_toggle_request)
+        return profile.power
+
+    @staticmethod
+    def _power_request(
+        dialect: Dialect, power: PowerCommand, on: bool
+    ) -> tuple[str, dict[str, str]]:
+        """Path and form fields of the profile's on or off command."""
+        if isinstance(power, PowerSwitch):
+            raw = power.on if on else power.off
+            return PATH_SET_REGISTER, dialect.write_request(power.register, raw)
+        if isinstance(power, PowerRequests):
+            return PATH_GET_REGISTERS, dict(power.on if on else power.off)
+        return PATH_GET_REGISTERS, dict(power.request)
 
     async def _toggle_unlocked(self) -> bool:
         _, profile, _ = await self._dialect_unlocked()
         self._require_writable(profile)
+        if not isinstance(profile.power, PowerToggle):
+            raise PelletStoveUnsupportedError(
+                f"The {profile.name} profile has no power toggle"
+            )
         response = await self._post_unlocked(
-            PATH_GET_REGISTERS, self._toggle_request(profile)
+            PATH_GET_REGISTERS, dict(profile.power.request)
         )
         if response.get("result") is not True:
             raise PelletStoveResponseError("Toggle was not acknowledged")
@@ -359,17 +385,22 @@ class PelletStove:
     async def async_set_power(self, on: bool) -> PowerCommandOutcome:
         """Turn the stove on or off when needed, judged from a read under the lock.
 
-        Boards with an absolute on/off command (``Profile.power_switch``, such
-        as Thermorossi boards, or ``Profile.power_requests``, such as Ravelli
-        boards) get it; it is sent in every status but alarms (clear them with
-        ``async_clear_alarm``) and unknown statuses, and on Ravelli boards "on"
-        is sent from off only, not during final cleaning or eco stop. "Off" is
-        unchanged only when the stove is off; "on" when it is on or starting.
-        It is tracked as pending like a toggle, but a new command replaces a
-        pending one instead of being refused: it cannot cancel it by mistake.
+        The profile's ``power`` command says what is sent and from which
+        activities (``on_from``, ``off_from``): "on" is ``UNCHANGED`` when the
+        stove is starting or on, "off" when it is off, and the command is
+        ``BLOCKED`` from any activity its ``on_from`` or ``off_from`` leaves
+        out. Alarms and unknown statuses are always left out (clear alarms with
+        ``async_clear_alarm``).
 
-        Other boards get the power toggle, which is not sent for unknown
-        states, final cleaning, standby or alarms (``BLOCKED_ACTIVITIES``).
+        Boards with an absolute command (``PowerSwitch``, such as Thermorossi
+        boards, or ``PowerRequests``, such as Ravelli boards) get it in every
+        other status by default; Ravelli boards are lit from off only, not
+        during final cleaning or eco stop. It is tracked as pending like a
+        toggle, but a new command replaces a pending one instead of being
+        refused: it cannot cancel it by mistake.
+
+        Other boards get the power toggle (``PowerToggle``), sent for "on" from
+        off only and for "off" from lighting or running only.
         ``TOGGLED`` means the stove acknowledged the command; it typically
         reports the new power state a minute or more later, and the register
         keeps the old state until then. A second toggle in that window would
@@ -389,41 +420,18 @@ class PelletStove:
         async with self._request_lock:
             dialect, profile, state = await self._read_power_state_unlocked()
             self._require_writable(profile)
-            switch = profile.power_switch
-            requests = profile.power_requests
-            if switch is not None:
-                raw = switch.on if on else switch.off
-                path = PATH_SET_REGISTER
-                request = dialect.write_request(switch.register, raw)
-            elif requests is not None:
-                path, request = PATH_GET_REGISTERS, dict(requests[0 if on else 1])
-            else:
-                path, request = PATH_GET_REGISTERS, self._toggle_request(profile)
-            absolute = switch is not None or requests is not None
+            power = self._require_power(profile)
+            path, request = self._power_request(dialect, power, on)
             # A second toggle would cancel the first; an absolute command
             # simply replaces a pending one.
             pending = self._pending_outcome(state)
-            if pending is not None and not absolute:
+            if pending is not None and not power.absolute:
                 return pending
-            if not absolute:
-                if state.activity in BLOCKED_ACTIVITIES:
-                    return PowerCommandOutcome(PowerResult.BLOCKED, state)
-                unchanged = state.is_on == on
-            else:
-                if state.activity in (Activity.ALARM, Activity.UNKNOWN):
-                    return PowerCommandOutcome(PowerResult.BLOCKED, state)
-                # Boards with on and off requests are lit from off only, as
-                # the projects that verified them do (not from final cleaning
-                # or eco stop, which restarts by itself).
-                if (
-                    requests is not None
-                    and on
-                    and state.activity in (Activity.SHUTTING_DOWN, Activity.STANDBY)
-                ):
-                    return PowerCommandOutcome(PowerResult.BLOCKED, state)
-                unchanged = state.is_on if on else state.is_off
-            if unchanged:
+            if state.is_on if on else state.is_off:
                 return PowerCommandOutcome(PowerResult.UNCHANGED, state)
+            sent_from = power.on_from if on else power.off_from
+            if state.activity not in sent_from or state.activity in _NEVER_SENT_FROM:
+                return PowerCommandOutcome(PowerResult.BLOCKED, state)
             confirms = (_CONFIRMS_ON if on else _CONFIRMS_OFF) | {Activity.ALARM}
             await self._send_power_command_unlocked(
                 _PendingPower(on, self._now(), confirms), path, request
@@ -447,24 +455,27 @@ class PelletStove:
         off, like a shutdown. Raises ``PelletStoveUnsupportedError`` when the
         stove's profile has no known way to clear an alarm, and the errors of
         ``async_set_power`` otherwise. The command is the profile's
-        ``alarm_clear_request`` (the toggle, on Micronova boards), or the off
-        value of its ``power_switch`` when that clears alarms (Thermorossi).
+        ``alarm_clear``: a request (the toggle, on Micronova boards), or the
+        off value of its absolute ``power`` command (``CLEAR_BY_POWER_OFF``,
+        Thermorossi), which replaces a pending command instead of waiting.
         """
         async with self._request_lock:
             dialect, profile, state = await self._read_power_state_unlocked()
             self._require_writable(profile)
-            switch: PowerSwitch | None = profile.power_switch
-            if switch is not None and switch.off_clears_alarm:
-                path = PATH_SET_REGISTER
-                request = dialect.write_request(switch.register, switch.off)
-            elif profile.alarm_clear_request is not None:
-                path, request = PATH_GET_REGISTERS, dict(profile.alarm_clear_request)
+            clear = profile.alarm_clear
+            if clear == CLEAR_BY_POWER_OFF:
+                power = self._require_power(profile)
+                path, request = self._power_request(dialect, power, False)
+                absolute = power.absolute
+            elif clear is not None and not isinstance(clear, str):
+                path, request = PATH_GET_REGISTERS, dict(clear)
+                absolute = False
             else:
                 raise PelletStoveUnsupportedError(
                     f"Clearing an alarm is not known for the {profile.name} profile"
                 )
             pending = self._pending_outcome(state)
-            if pending is not None and switch is None:
+            if pending is not None and not absolute:
                 return pending
             if not state.is_alarm:
                 return PowerCommandOutcome(PowerResult.BLOCKED, state)

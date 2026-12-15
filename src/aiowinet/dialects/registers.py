@@ -31,7 +31,7 @@ See WINET-API.md for the protocol reference.
 
 from collections.abc import Mapping
 
-from .._profile import PowerSwitch, Profile
+from .._profile import CLEAR_BY_POWER_OFF, AlarmBits, PowerSwitch, Profile
 from .._register import Register, Value
 from ..const import API_KEY_SET_REGISTER
 from ..exceptions import PelletStoveResponseError
@@ -157,16 +157,11 @@ THERMOROSSI = Profile(
     power_level=POWER_LEVEL,
     fan_level=FAN_LEVEL,
     state_registers=STATE_REGISTERS,
-    alarm_bits=ALARM_LOW,
-    alarm_names=ALARM_NAMES,
-    alarms_in_every_status=True,
+    alarm_register=AlarmBits(ALARM_LOW, ALARM_NAMES, in_every_status=True),
     # On and off are absolute writes of register 1 on these boards, not a
     # toggle; turning off clears an alarm, as thermorossi-ha reports.
-    power_switch=PowerSwitch(
-        POWER_COMMAND, on=0x5A00, off=0xA500, off_clears_alarm=True
-    ),
-    power_toggle_request=None,
-    alarm_clear_request=None,
+    power=PowerSwitch(POWER_COMMAND, on=0x5A00, off=0xA500),
+    alarm_clear=CLEAR_BY_POWER_OFF,
     # Seen on real stoves by other projects (no raw answer published): status
     # 1 (off), set point 15, power 12, fan 13 (levels 1 to 5) and flue 21, in
     # tchoinard38/gladys-winet (MIT, test/devices.test.js) and
@@ -226,8 +221,8 @@ class RegistersDialect:
     ) -> StoveState:
         status = profile.status(int(values[profile.power_state.name]))
         alarms = None
-        if profile.alarm_bits is not None:
-            bits = int(values[profile.alarm_bits.name])
+        if profile.alarm_register is not None:
+            bits = int(values[profile.alarm_register.register.name])
             bits |= int(values.get("alarm_bits_high", 0)) << 16
             alarms = profile.decode_alarms(status, bits)
         room = values.get("air_temperature")

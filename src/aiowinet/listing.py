@@ -16,7 +16,14 @@ import sys
 from collections.abc import Iterable, Sequence
 from typing import Any, Literal
 
-from ._profile import Profile
+from ._profile import (
+    CLEAR_BY_POWER_OFF,
+    AlarmCodes,
+    PowerRequests,
+    PowerSwitch,
+    PowerToggle,
+    Profile,
+)
 from ._register import Register
 from .dialects import DIALECTS
 from .dialects.base import Dialect
@@ -78,11 +85,12 @@ def _recognition(profile: Profile, dialect: Dialect) -> str:
 
 
 def _on_off(profile: Profile) -> dict[str, Any]:
-    if profile.power_switch is not None:
+    power = profile.power
+    if isinstance(power, PowerSwitch):
         form: str | None = "register"
-    elif profile.power_requests is not None:
+    elif isinstance(power, PowerRequests):
         form = "absolute"
-    elif profile.power_toggle_request is not None:
+    elif isinstance(power, PowerToggle):
         form = "toggle"
     else:
         form = None
@@ -92,8 +100,8 @@ def _on_off(profile: Profile) -> dict[str, Any]:
 
 
 def _alarms(profile: Profile) -> dict[str, Any]:
-    if profile.alarm_bits is not None:
-        form = "numbers" if profile.alarm_codes is not None else "bits"
+    if profile.alarm_register is not None:
+        form = "numbers" if isinstance(profile.alarm_register, AlarmCodes) else "bits"
         return {"access": "read", "form": form}
     if "last_alarm" in _read_names(profile):
         return {"access": "read", "form": "last_alarm"}
@@ -102,10 +110,9 @@ def _alarms(profile: Profile) -> dict[str, Any]:
 
 def _alarm_clearing(profile: Profile) -> dict[str, Any]:
     # The same choice as PelletStove.async_clear_alarm.
-    switch = profile.power_switch
-    if switch is not None and switch.off_clears_alarm:
+    if profile.alarm_clear == CLEAR_BY_POWER_OFF:
         form: str | None = "power_off"
-    elif profile.alarm_clear_request is not None:
+    elif profile.alarm_clear is not None:
         form = "request"
     else:
         form = None

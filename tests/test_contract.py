@@ -14,12 +14,16 @@ from typing import Any
 import pytest
 
 from aiowinet import (
+    CLEAR_BY_POWER_OFF,
     PROFILES,
     Activity,
     PelletStove,
     PelletStoveError,
     PelletStoveUnsupportedError,
+    PowerRequests,
     PowerResult,
+    PowerSwitch,
+    PowerToggle,
     Profile,
     StoveState,
 )
@@ -168,20 +172,21 @@ async def test_power_command_is_declared(name: str, on: bool) -> None:
     sent = _commands(fake)
     assert len(sent) == 1
     assert sent == [_declared_power_request(profile, on)]
-    path = PATH_SET_REGISTER if profile.power_switch else PATH_GET_REGISTERS
+    switch = isinstance(profile.power, PowerSwitch)
+    path = PATH_SET_REGISTER if switch else PATH_GET_REGISTERS
     assert fake.paths[-1] == ("POST", path)
 
 
 def _declared_power_request(profile: Profile, on: bool) -> dict[str, str]:
     """The on or off request the profile declares."""
-    switch = profile.power_switch
-    if switch is not None:
+    power = profile.power
+    if isinstance(power, PowerSwitch):
         dialect = DIALECTS[profile.dialect]
-        return dialect.write_request(switch.register, switch.on if on else switch.off)
-    if profile.power_requests is not None:
-        return dict(profile.power_requests[0 if on else 1])
-    assert profile.power_toggle_request is not None
-    return dict(profile.power_toggle_request)
+        return dialect.write_request(power.register, power.on if on else power.off)
+    if isinstance(power, PowerRequests):
+        return dict(power.on if on else power.off)
+    assert isinstance(power, PowerToggle)
+    return dict(power.request)
 
 
 @pytest.mark.parametrize("name", WRITABLE)
@@ -190,11 +195,11 @@ async def test_alarm_clearing_is_declared(name: str) -> None:
     async with _fake(name) as fake, PelletStove(fake.host) as stove:
         # A board whose table has no alarm status is left off: nothing to clear.
         in_alarm = _set_status(fake, profile, Activity.ALARM)
-        switch = profile.power_switch
-        if switch is not None and switch.off_clears_alarm:
+        clear = profile.alarm_clear
+        if clear == CLEAR_BY_POWER_OFF:
             expected = _declared_power_request(profile, False)
-        elif profile.alarm_clear_request is not None:
-            expected = dict(profile.alarm_clear_request)
+        elif clear is not None and not isinstance(clear, str):
+            expected = dict(clear)
         else:
             with pytest.raises(PelletStoveUnsupportedError):
                 await stove.async_clear_alarm()

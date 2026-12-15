@@ -9,10 +9,13 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - **"params" boards are recognised from the whole answer, not from `model`
-  alone.** `params_model1` is chosen only for `model: 1` with the answer fields
-  of firmware 0.42 (`bk`, none of the fields other firmwares and boards send):
-  a Ravelli AIR-TOUCH board also answers `model: 1`, with other registers and
-  scales. Each other profile recognises its own boards (see Added); a board
+  alone.** `params_model1` is chosen only for `model: 1` with exactly the
+  answer fields of firmware 0.42 (`params`, `cat`, `signal`, `bk`,
+  `authLevel`, `model`, `name`; `bk` required): a Ravelli AIR-TOUCH board
+  also answers `model: 1`, with other registers and scales. An answer with
+  any other field is read only, even a field never seen before, so a module
+  update that adds one makes the stove read only until a new version knows
+  it. Each other profile recognises its own boards (see Added); a board
   no profile recognises is read with the new `params_generic` profile instead
   of `params_model1`, with a warning.
 - **A board that is not recognised is never written to.** `params_generic` is
@@ -38,6 +41,28 @@ All notable changes to this project are documented here. The format follows
 - `aiowinet.report.API_KEY_GET_SETTINGS` moved to `aiowinet.const`, with the
   request paths (`PATH_GET_REGISTERS`, `PATH_SET_REGISTER`).
 - `yarl`, imported by the package, is now a declared dependency.
+- **Breaking:** `Profile` has one field per concern, and refuses at
+  construction a profile that does not hold together
+  (`PelletStoveValueError`). Requests sent to the stove are unchanged.
+  - On and off: `power`, one of `PowerToggle` (the default, with its
+    request), `PowerRequests` or `PowerSwitch`, or `None` when it is not
+    known; it replaces `power_switch`, `power_toggle_request` (and the
+    unreleased `power_requests`). The statuses a command is sent from are
+    data (`on_from`, `off_from`; Ravelli boards are lit from off only);
+    alarms and unknown statuses are always left out.
+  - Alarm clearing: `alarm_clear`, a request or `CLEAR_BY_POWER_OFF` (the
+    off value of an absolute `power` command); it replaces
+    `alarm_clear_request` and `PowerSwitch.off_clears_alarm`.
+  - Alarms: `alarm_register`, an `AlarmBits` (register, names of the bits,
+    `in_every_status`) or an `AlarmCodes` (register, table of numbers); it
+    replaces `alarm_bits`, `alarm_names`, `alarms_in_every_status` (and the
+    unreleased `alarm_codes`).
+  - Checked at construction: the status register is in `state_registers`;
+    for the dialects of this package, the set point, power level and alarm
+    registers too, and the registers the dialect reads in every state (a
+    custom `params` profile without a room temperature used to fail with a
+    `KeyError` when the state was read); clearing by power off needs an
+    absolute command; alarm bits need names.
 
 ### Added
 
@@ -68,8 +93,9 @@ All notable changes to this project are documented here. The format follows
   notarobot63/thermorossi-ha (issues 1 and 5) and WieserJulian/WINET-Stove:
   set point in whole degrees (the module sends no scale), room in half
   degrees, toggle. `aiowinet.testing.FakeParams017Stove`.
-- `Profile.power_requests` (absolute on and off requests) and
-  `Profile.alarm_codes` (an alarm register holding one alarm number).
+- `PowerRequests` (absolute on and off requests) and `AlarmCodes` (an alarm
+  register holding one alarm number), for `Profile.power` and
+  `Profile.alarm_register` (see Changed).
 - The module report names the profile the client would read the stove with
   (`profile`, chosen from category 2), whether it may write to the board
   (`profile_writable`: false for a board that is not recognised) and whether
