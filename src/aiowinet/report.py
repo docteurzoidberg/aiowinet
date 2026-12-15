@@ -29,7 +29,7 @@ from yarl import URL
 
 from .client import _parse_json
 from .const import API_KEY_GET_REGISTERS, PATH_GET_STATUS
-from .dialects import DIALECTS, PLANNED_DIALECTS
+from .dialects import DIALECTS, PLANNED_DIALECTS, Dialect
 from .exceptions import PelletStoveError, PelletStoveValueError
 
 API_KEY_GET_SETTINGS = "019"
@@ -193,17 +193,21 @@ def summarize(entries: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         f"POST /ajax/get-registers key={API_KEY_GET_REGISTERS}&category=2"
     )
     if isinstance(detection, dict):
-        summary["dialect"] = next(
-            (d.name for d in DIALECTS.values() if d.matches(detection)),
-            next(
+        dialect = next((d for d in DIALECTS.values() if d.matches(detection)), None)
+        summary["dialect"] = (
+            dialect.name
+            if dialect is not None
+            else next(
                 (
                     f"{d.name} (not supported yet)"
                     for d in PLANNED_DIALECTS
                     if d.matches(detection)
                 ),
                 None,
-            ),
+            )
         )
+        if dialect is not None:
+            summary.update(_profile_summary(dialect, detection))
         for field in ("model", "custom", "isOld"):
             if field in detection:
                 summary[field] = detection[field]
@@ -235,6 +239,20 @@ def summarize(entries: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             isinstance(answer, dict) and answer.get("result") is not False
         )
     return summary
+
+
+def _profile_summary(dialect: Dialect, detection: Mapping[str, Any]) -> dict[str, Any]:
+    """The profile the client would read the stove with, from category 2."""
+    try:
+        profile = dialect.select_profile(detection)
+    except PelletStoveError as err:
+        return {"profile": None, "profile_error": str(err)}
+    return {
+        "profile": profile.name,
+        # False for a board that is not recognised: the client only reads it.
+        "profile_writable": profile.writable,
+        "profile_verified": not profile.experimental,
+    }
 
 
 async def async_report(

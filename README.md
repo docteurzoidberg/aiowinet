@@ -212,6 +212,11 @@ the file before you share it all the same. `--categories 2,11` reads fewer
 categories. For a stove in operation, a second report taken while it runs
 helps too.
 
+The summary at the top of the report, also printed when the command ends,
+names the dialect and the profile the library would read the stove with:
+`params_generic`, with `profile_writable` false, means the board is not
+recognised yet and would only be read.
+
 ## Errors
 
 | Error | Meaning |

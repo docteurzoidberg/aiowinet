@@ -82,6 +82,9 @@ async def test_report_of_a_firmware_042_module():
     assert summary["firmware"] == "0.42"
     assert summary["dialect"] == "params"
     assert summary["model"] == 1
+    assert summary["profile"] == "params_model1"
+    assert summary["profile_writable"] is True
+    assert summary["profile_verified"] is True
     assert summary["settings_served"] is False
     assert summary["api_global_served"] is False
     assert summary["categories"]["2"] == "7 values"
@@ -103,12 +106,31 @@ async def test_report_of_a_firmware_079_module():
     summary = report["summary"]
     assert summary["firmware"] == "0.79"
     assert (summary["model"], summary["custom"], summary["isOld"]) == (0, 65535, False)
+    assert summary["profile"] == "params_model0"
+    assert summary["profile_writable"] is True
+    assert summary["profile_verified"] is False
     assert summary["settings_served"] is True
     assert summary["api_global_served"] is True
     assert summary["categories"] == {"2": "16 values", "11": "0 values"}
     api_id = report["reads"][-1]
     assert api_id["answer"] == {"mac": REDACTED, "pwd": REDACTED, "ver": "0.79"}
     assert "s3cret" not in json.dumps(report)
+
+
+async def test_an_unknown_board_gets_the_read_only_profile():
+    async with FakeParamsStove() as fake:
+        fake.model = 9
+        report = await async_report(fake.host, categories=[2], gap=0)
+    summary = report["summary"]
+    assert summary["profile"] == "params_generic"
+    assert summary["profile_writable"] is False
+    assert summary["profile_verified"] is False
+
+
+async def test_no_profile_without_category_2():
+    async with FakeParamsStove() as fake:
+        report = await async_report(fake.host, categories=[11], gap=0)
+    assert "profile" not in report["summary"]
 
 
 async def test_a_category_answered_as_another_one_is_noted():

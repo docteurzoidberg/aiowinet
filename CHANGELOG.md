@@ -57,6 +57,10 @@ All notable changes to this project are documented here. The format follows
   degrees, toggle. `aiowinet.testing.FakeParams017Stove`.
 - `Profile.power_requests` (absolute on and off requests) and
   `Profile.alarm_codes` (an alarm register holding one alarm number).
+- The module report names the profile the client would read the stove with
+  (`profile`, chosen from category 2), whether it may write to the board
+  (`profile_writable`: false for a board that is not recognised) and whether
+  a real stove confirmed its map (`profile_verified`).
 
 ## [0.3.0] - 2026-12-14
 
