@@ -64,6 +64,8 @@ All notable changes to this project are documented here. The format follows
   answering that way (`candidates`).
 - `Profile.stoves`: the stoves seen answering the way a profile reads, as
   "Brand: Model" (the brand alone when the model was not reported).
+- `python -m aiowinet profiles` (`--json`): the dialects and profiles this
+  version knows, whether each is verified and writable, and its stoves.
 
 ## [0.3.0] - 2026-12-14
 

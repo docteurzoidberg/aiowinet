@@ -128,6 +128,10 @@ stove](#reporting-a-new-stove)).
 
 ### Which profile for which stove
 
+`python -m aiowinet profiles` lists the dialects and profiles of the installed
+version, with the stoves seen answering the way each profile reads
+(`--json` for a machine-readable list). It sends nothing to any module.
+
 | Profile | Dialect | Stoves | Module firmware | Status |
 | --- | --- | --- | --- | --- |
 | `params_model1` | `params` | **Invicta** (Fontica 8, verified); recognised from `model: 1` with the answer fields of firmware 0.42 | 0.42 | **verified** on an Invicta Fontica 8, firmware 0.42 |
