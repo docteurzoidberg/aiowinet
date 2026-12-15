@@ -29,6 +29,16 @@ from urllib.parse import parse_qsl
 
 from aiohttp import web
 
+from .const import (
+    API_KEY_GET_REGISTERS,
+    API_KEY_GET_SETTINGS,
+    API_KEY_SET_REGISTER,
+    API_KEY_TOGGLE_POWER,
+    PATH_GET_REGISTERS,
+    PATH_GET_STATUS,
+    PATH_SET_REGISTER,
+)
+
 # Synthetic /ajax/get-status answer; the address and network name are fake.
 MODULE_STATUS: dict[str, Any] = {
     "status": 5,
@@ -443,7 +453,7 @@ class FakeStove:
                 return web.Response(status=self.status)
             if self.body is not None:
                 text = self.body
-            elif request.path == "/ajax/get-status":
+            elif request.path == PATH_GET_STATUS:
                 text = json.dumps(self.module_status)
             elif request.path.startswith("/api/"):
                 text = json.dumps(self.api_answers.get(request.path, {"result": False}))
@@ -458,16 +468,16 @@ class FakeStove:
 
     def _answer(self, data: dict[str, str]) -> str:
         key = data.get("key")
-        if key == "022":
+        if key == API_KEY_TOGGLE_POWER:
             return self.toggle_body
-        if key == "019":
+        if key == API_KEY_GET_SETTINGS:
             return json.dumps(
                 {"result": False} if self.settings is None else self.settings
             )
-        if key == "002":
+        if key == API_KEY_SET_REGISTER:
             self._write(data)
             return json.dumps({"result": True})
-        if key != "020" or "category" not in data:
+        if key != API_KEY_GET_REGISTERS or "category" not in data:
             return json.dumps({"result": False})
         category = int(data["category"])
         frames = self._frozen if self._frozen is not None else self.frames
@@ -477,8 +487,8 @@ class FakeStove:
 
     async def start(self) -> None:
         app = web.Application()
-        for path in ("get-registers", "set-register", "get-status"):
-            app.router.add_post(f"/ajax/{path}", self._handle)
+        for path in (PATH_GET_REGISTERS, PATH_SET_REGISTER, PATH_GET_STATUS):
+            app.router.add_post(path, self._handle)
         app.router.add_get("/api/{tail:.*}", self._handle)
         self._runner = web.AppRunner(app)
         await self._runner.setup()

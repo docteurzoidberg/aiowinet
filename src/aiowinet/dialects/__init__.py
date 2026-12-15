@@ -12,8 +12,6 @@ DIALECTS: dict[str, Dialect] = {
     PARAMS.name: PARAMS,
     REGISTERS.name: REGISTERS,
 }
-# Answer formats that are recognised but not implemented yet.
-PLANNED_DIALECTS: tuple[Dialect, ...] = ()
 # Profiles known for the implemented dialects, by name.
 PROFILES: dict[str, Profile] = {
     profile.name: profile
@@ -24,7 +22,6 @@ PROFILES: dict[str, Profile] = {
 __all__ = [
     "DIALECTS",
     "PARAMS",
-    "PLANNED_DIALECTS",
     "PROFILES",
     "RAM_EEP",
     "REGISTERS",

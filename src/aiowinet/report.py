@@ -25,14 +25,17 @@ from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 
 import aiohttp
-from yarl import URL
 
-from .client import _parse_json
-from .const import API_KEY_GET_REGISTERS, PATH_GET_STATUS
-from .dialects import DIALECTS, PLANNED_DIALECTS, Dialect
+from ._http import base_url, parse_json
+from .const import (
+    API_KEY_GET_REGISTERS,
+    API_KEY_GET_SETTINGS,
+    PATH_GET_REGISTERS,
+    PATH_GET_STATUS,
+)
+from .dialects import DIALECTS, Dialect
 from .exceptions import PelletStoveError, PelletStoveValueError
 
-API_KEY_GET_SETTINGS = "019"
 DEFAULT_CATEGORIES = tuple(range(13))
 DEFAULT_GAP = 0.5
 DEFAULT_TIMEOUT = 5.0
@@ -82,12 +85,12 @@ def report_requests(
     """The reads of a report, in order. Only reads: never a command."""
     requests = [
         ReportRequest("POST", PATH_GET_STATUS, {}),
-        ReportRequest("POST", "/ajax/get-registers", {"key": API_KEY_GET_SETTINGS}),
+        ReportRequest("POST", PATH_GET_REGISTERS, {"key": API_KEY_GET_SETTINGS}),
     ]
     requests += [
         ReportRequest(
             "POST",
-            "/ajax/get-registers",
+            PATH_GET_REGISTERS,
             {"key": API_KEY_GET_REGISTERS, "category": str(category)},
         )
         for category in dict.fromkeys(categories)
@@ -133,20 +136,9 @@ def _redact_text(text: str) -> str:
     return text[:_MAX_TEXT]
 
 
-def _check_host(host: str) -> str:
-    try:
-        url = URL(f"http://{host}")
-        if not url.host or url.path not in ("", "/") or "/" in host or url.user:
-            raise ValueError("Expected a hostname with optional port")
-        _ = url.port
-    except ValueError as err:
-        raise PelletStoveValueError("Invalid stove host") from err
-    return str(url).rstrip("/")
-
-
 async def _read(
     session: aiohttp.ClientSession,
-    base_url: str,
+    base: str,
     request: ReportRequest,
     client_timeout: aiohttp.ClientTimeout,
 ) -> dict[str, Any]:
@@ -154,10 +146,10 @@ async def _read(
     started = time.monotonic()
     try:
         if request.method == "GET":
-            context = session.get(base_url + request.path, timeout=client_timeout)
+            context = session.get(base + request.path, timeout=client_timeout)
         else:
             context = session.post(
-                base_url + request.path,
+                base + request.path,
                 data=dict(request.form or {}),
                 timeout=client_timeout,
             )
@@ -170,7 +162,7 @@ async def _read(
     finally:
         entry["elapsed_ms"] = round((time.monotonic() - started) * 1000)
     try:
-        answer = _parse_json(text)
+        answer = parse_json(text)
     except ValueError:
         entry["text"] = _redact_text(text)
         return entry
@@ -185,27 +177,16 @@ def summarize(entries: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     status = by_request.get(f"POST {PATH_GET_STATUS}")
     if isinstance(status, dict):
         summary["firmware"] = status.get("fwVer")
-    settings = by_request.get(f"POST /ajax/get-registers key={API_KEY_GET_SETTINGS}")
+    settings = by_request.get(f"POST {PATH_GET_REGISTERS} key={API_KEY_GET_SETTINGS}")
     summary["settings_served"] = (
         isinstance(settings, dict) and settings.get("result") is not False
     )
     detection = by_request.get(
-        f"POST /ajax/get-registers key={API_KEY_GET_REGISTERS}&category=2"
+        f"POST {PATH_GET_REGISTERS} key={API_KEY_GET_REGISTERS}&category=2"
     )
     if isinstance(detection, dict):
         dialect = next((d for d in DIALECTS.values() if d.matches(detection)), None)
-        summary["dialect"] = (
-            dialect.name
-            if dialect is not None
-            else next(
-                (
-                    f"{d.name} (not supported yet)"
-                    for d in PLANNED_DIALECTS
-                    if d.matches(detection)
-                ),
-                None,
-            )
-        )
+        summary["dialect"] = None if dialect is None else dialect.name
         if dialect is not None:
             summary.update(_profile_summary(dialect, detection))
         for field in ("model", "custom", "isOld"):
@@ -273,7 +254,7 @@ async def async_report(
     """
     if not gap >= 0:
         raise PelletStoveValueError("gap must be zero or positive")
-    base_url = _check_host(host)
+    base = base_url(host)
     client_timeout = aiohttp.ClientTimeout(total=request_timeout)
     owned = session is None
     session = session or aiohttp.ClientSession()
@@ -282,7 +263,7 @@ async def async_report(
         for index, request in enumerate(report_requests(categories)):
             if index:
                 await asyncio.sleep(gap)
-            entries.append(await _read(session, base_url, request, client_timeout))
+            entries.append(await _read(session, base, request, client_timeout))
     finally:
         if owned:
             await session.close()

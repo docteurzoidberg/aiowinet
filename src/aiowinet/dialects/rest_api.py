@@ -11,8 +11,10 @@ answer ``{"result": false}`` (verified on an Invicta Fontica 8).
 
 Reported endpoints (not verified here):
 
-- ``GET /api/global``: state summary; ``power`` is 128 + the level; a flue
-  temperature of 30 or less means "not available".
+- ``GET /api/global``: state summary; ``power`` is the level, except on
+  board I023 with its timer off, where it is 128 + the level (writing
+  128 + N does not change the power); a flue temperature of 30 or less means
+  "not available".
 - ``GET /api/id``: the module MAC address, and the Wi-Fi password of the
   module's own access point. Never log or display it.
 - ``GET /api/status/1``, ``/api/status/0``, ``/api/power/N`` and the other

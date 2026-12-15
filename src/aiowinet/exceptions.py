@@ -18,9 +18,9 @@ class PelletStoveRejectedError(PelletStoveResponseError):
 
 
 class PelletStovePowerOutcomeUnknownError(PelletStoveError):
-    """A power toggle was sent but its acknowledgement was lost or unreadable.
+    """A power command was sent but its acknowledgement was lost or unreadable.
 
-    The stove may still act on it. Do not send another toggle until the stove
+    The stove may still act on it. Do not send another command until the stove
     reports a power state that settles the outcome.
     """
 
@@ -38,4 +38,8 @@ class PelletStoveUnsupportedDialectError(PelletStoveResponseError):
 
 
 class PelletStoveUnsupportedError(PelletStoveError):
-    """The operation does not exist in the dialect spoken by this stove."""
+    """The operation is not available with the profile of this stove.
+
+    Either the profile has no such register or command, or it only reads (a
+    board that is not recognised: ``Profile.writable`` is false).
+    """

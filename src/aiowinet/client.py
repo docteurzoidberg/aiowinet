@@ -1,7 +1,6 @@
 """Async HTTP client for the register protocol."""
 
 import asyncio
-import json
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -9,17 +8,19 @@ from types import TracebackType
 from typing import Literal, Self
 
 import aiohttp
-from yarl import URL
 
 from . import registers as r
+from ._http import base_url, parse_json
 from ._profile import PowerSwitch, Profile
 from .const import (
     API_KEY_GET_REGISTERS,
     API_KEY_SET_REGISTER,
     API_KEY_TOGGLE_POWER,
+    PATH_GET_REGISTERS,
     PATH_GET_STATUS,
+    PATH_SET_REGISTER,
 )
-from .dialects import DIALECTS, PLANNED_DIALECTS, PROFILES, Dialect, RegisterKey
+from .dialects import DIALECTS, PROFILES, Dialect, RegisterKey
 from .exceptions import (
     PelletStoveConnectionError,
     PelletStovePowerOutcomeUnknownError,
@@ -43,7 +44,6 @@ from .models import (
 _LOGGER = logging.getLogger(__name__)
 _READ_GAP = 0.1
 _WRITE_GAP = 0.15
-_JSON_DECODER = json.JSONDecoder()
 # Category read first to recognise the dialect: every dialect serves it.
 _DETECTION_CATEGORY = 2
 # Activities that confirm a pending power command (a shutdown always ends with
@@ -64,21 +64,6 @@ class _PendingPower:
 DEFAULT_POWER_GUARD = 900.0
 
 
-def _parse_json(text: str) -> object:
-    """Decode the first JSON value of a response body, ignoring trailing data.
-
-    Some WiNET modules append stray bytes after the JSON document, such as the
-    start of another HTTP response (seen on firmware 0.42 after a toggle).
-    """
-    stripped = text.lstrip()
-    payload, end = _JSON_DECODER.raw_decode(stripped)
-    if stripped[end:].strip():
-        _LOGGER.debug(
-            "Ignored %d characters after the JSON response body", len(stripped) - end
-        )
-    return payload
-
-
 class PelletStove:
     """A stove client; injected sessions remain owned by their caller."""
 
@@ -92,21 +77,7 @@ class PelletStove:
         profile: str | Profile | None = None,
         power_guard: float = DEFAULT_POWER_GUARD,
     ) -> None:
-        try:
-            url = URL(f"http://{host}")
-            if (
-                not url.host
-                or url.user is not None
-                or url.path not in ("", "/")
-                or url.query_string
-                or url.fragment
-                or "/" in host
-            ):
-                raise ValueError("Expected a hostname with optional port")
-            _ = url.port
-        except ValueError as err:
-            raise PelletStoveValueError("Invalid stove host") from err
-        self._base_url = str(url).rstrip("/")
+        self._base_url = base_url(host)
         self._session = session
         self._owns_session = session is None
         self._timeout = aiohttp.ClientTimeout(total=timeout)
@@ -180,7 +151,7 @@ class PelletStove:
                         f"Stove answered HTTP {response.status}"
                     )
                 try:
-                    payload = _parse_json(await response.text())
+                    payload = parse_json(await response.text())
                 except (ValueError, UnicodeError) as err:
                     raise PelletStoveResponseError("Invalid JSON response") from err
         except (aiohttp.ClientError, TimeoutError) as err:
@@ -200,7 +171,7 @@ class PelletStove:
 
     async def _fetch_category_unlocked(self, category: int) -> dict[RegisterKey, int]:
         payload = await self._post_unlocked(
-            "/ajax/get-registers",
+            PATH_GET_REGISTERS,
             {
                 "key": API_KEY_GET_REGISTERS,
                 "category": str(category),
@@ -235,12 +206,6 @@ class PelletStove:
             if dialect.matches(payload):
                 _LOGGER.debug("Stove answers in the %s dialect", dialect.name)
                 return dialect
-        for planned in PLANNED_DIALECTS:
-            if planned.matches(payload):
-                raise PelletStoveUnsupportedDialectError(
-                    f"The stove answers in the {planned.name} dialect,"
-                    " not supported yet"
-                )
         raise PelletStoveUnsupportedDialectError("Unknown stove answer format")
 
     async def _dialect_unlocked(
@@ -354,7 +319,7 @@ class PelletStove:
         dialect, profile, _ = await self._dialect_unlocked()
         self._require_writable(profile)
         response = await self._post_unlocked(
-            "/ajax/set-register", dialect.write_request(reg, raw)
+            PATH_SET_REGISTER, dialect.write_request(reg, raw)
         )
         if response.get("result") is not True:
             raise PelletStoveResponseError("Write was not acknowledged")
@@ -365,9 +330,8 @@ class PelletStove:
         async with self._request_lock:
             return await self._write_unlocked(reg, value)
 
-    def _toggle_request(self, profile: Profile | None) -> dict[str, str]:
-        if profile is None:
-            return {"key": API_KEY_TOGGLE_POWER}
+    @staticmethod
+    def _toggle_request(profile: Profile) -> dict[str, str]:
         if profile.power_toggle_request is None:
             raise PelletStoveUnsupportedError(
                 f"The {profile.name} profile has no power toggle"
@@ -378,7 +342,7 @@ class PelletStove:
         _, profile, _ = await self._dialect_unlocked()
         self._require_writable(profile)
         response = await self._post_unlocked(
-            "/ajax/get-registers", self._toggle_request(profile)
+            PATH_GET_REGISTERS, self._toggle_request(profile)
         )
         if response.get("result") is not True:
             raise PelletStoveResponseError("Toggle was not acknowledged")
@@ -416,10 +380,11 @@ class PelletStove:
         guard is dropped after ``power_guard`` seconds without confirmation,
         or by ``clear_pending_power``.
 
-        Raises ``PelletStovePowerOutcomeUnknownError`` when the toggle was sent
-        but its acknowledgement was lost or unreadable, and
+        ``TOGGLED`` is returned for every command sent and acknowledged, toggle
+        or absolute. Raises ``PelletStovePowerOutcomeUnknownError`` when the
+        command was sent but its acknowledgement was lost or unreadable, and
         ``PelletStoveRejectedError`` when the stove explicitly rejected it.
-        Other errors mean no toggle was sent.
+        Other errors mean no command was sent.
         """
         async with self._request_lock:
             dialect, profile, state = await self._read_power_state_unlocked()
@@ -428,12 +393,12 @@ class PelletStove:
             requests = profile.power_requests
             if switch is not None:
                 raw = switch.on if on else switch.off
-                path = "/ajax/set-register"
+                path = PATH_SET_REGISTER
                 request = dialect.write_request(switch.register, raw)
             elif requests is not None:
-                path, request = "/ajax/get-registers", dict(requests[0 if on else 1])
+                path, request = PATH_GET_REGISTERS, dict(requests[0 if on else 1])
             else:
-                path, request = "/ajax/get-registers", self._toggle_request(profile)
+                path, request = PATH_GET_REGISTERS, self._toggle_request(profile)
             absolute = switch is not None or requests is not None
             # A second toggle would cancel the first; an absolute command
             # simply replaces a pending one.
@@ -468,7 +433,7 @@ class PelletStove:
     async def async_clear_alarm(self) -> PowerCommandOutcome:
         """Clear an alarm the way the stove's own panel does: by turning it off.
 
-        In alarm (``PowerState.is_alarm``) the stove is neither on nor off: it
+        In alarm (``StoveStatus.is_alarm``) the stove is neither on nor off: it
         stopped burning and waits for the user. The only way out is to turn it
         off, which clears the alarm and starts the final cleaning; the stove
         then goes to off and can be lit again. ``async_set_power`` keeps
@@ -490,10 +455,10 @@ class PelletStove:
             self._require_writable(profile)
             switch: PowerSwitch | None = profile.power_switch
             if switch is not None and switch.off_clears_alarm:
-                path = "/ajax/set-register"
+                path = PATH_SET_REGISTER
                 request = dialect.write_request(switch.register, switch.off)
             elif profile.alarm_clear_request is not None:
-                path, request = "/ajax/get-registers", dict(profile.alarm_clear_request)
+                path, request = PATH_GET_REGISTERS, dict(profile.alarm_clear_request)
             else:
                 raise PelletStoveUnsupportedError(
                     f"Clearing an alarm is not known for the {profile.name} profile"
@@ -603,7 +568,10 @@ class PelletStove:
         )
 
     async def async_set_room_fan(self, percent: int) -> int:
-        """Set the room fan in percent ("params" dialect) and return the readback."""
+        """Set the room fan in percent and return the readback.
+
+        Only for profiles that have a room fan setting (``Profile.room_fan``).
+        """
         return int(
             await self._write_dialect_register(
                 lambda p: p.room_fan, "Room fan", percent
@@ -670,11 +638,15 @@ class PelletStove:
             )
 
     async def async_get_state(self, *, include_diagnostics: bool = True) -> StoveState:
-        """Fetch common/preferences and optionally the slow diagnostic counters.
+        """Read the profile's state registers and, optionally, its diagnostics.
 
-        The category of the status is read last, so that the status is as fresh
+        ``include_diagnostics`` adds the profile's ``diagnostic_registers``
+        (slow counters and alarm history, where the profile has them). The
+        category of the status is read last, so that the status is as fresh
         as possible: modules refresh from the stove board the categories they are
-        asked for, and may serve stale values for the others.
+        asked for, and may serve stale values for the others. The first call
+        reuses the category read to recognise the board (category 2) instead of
+        reading it again.
         """
         async with self._request_lock:
             dialect, profile, fetched = await self._dialect_unlocked()

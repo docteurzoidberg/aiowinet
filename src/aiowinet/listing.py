@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 from ._profile import Profile
 from ._register import Register
-from .dialects import DIALECTS, PLANNED_DIALECTS
+from .dialects import DIALECTS
 from .dialects.base import Dialect
 from .testing import FAKE_MODULES
 
@@ -220,7 +220,6 @@ def catalog() -> dict[str, Any]:
             }
             for dialect in DIALECTS.values()
         ],
-        "planned_dialects": [dialect.name for dialect in PLANNED_DIALECTS],
     }
 
 
@@ -294,10 +293,6 @@ def format_catalog(data: dict[str, Any]) -> str:
             lines.extend(
                 f"{indent}{line}" for line in _integration_lines(profile["integration"])
             )
-    if data["planned_dialects"]:
-        lines.append("")
-        planned = ", ".join(data["planned_dialects"])
-        lines.append(f"Recognised, not supported yet: {planned}")
     return "\n".join(lines) + "\n"
 
 

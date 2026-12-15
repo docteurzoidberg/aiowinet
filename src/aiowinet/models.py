@@ -69,7 +69,12 @@ class StoveStatus(IntEnum):
 
 
 class PowerState(StoveStatus):
-    """The Micronova status table, used by the ram/eep and params dialects."""
+    """The Micronova status table, used by the Micronova boards' profiles.
+
+    That is ``ram_eep_micronova`` and the "params" profiles of Micronova boards
+    (``params_model1``, ``params_model0``...); other boards have their own
+    table (``ThermorossiStatus``, the Ravelli tables).
+    """
 
     OFF = 0
     AWAITING_FLAME_1 = 1
@@ -99,10 +104,6 @@ _MICRONOVA_STATUSES: dict[int, tuple[str, Activity]] = {
     8: ("alarm", Activity.ALARM),
     9: ("alarm_memory", Activity.ALARM),
 }
-POWER_STATE_LABELS = {
-    PowerState(code): label for code, (label, _) in _MICRONOVA_STATUSES.items()
-}
-ON_STATES = frozenset(state for state in PowerState if state.is_on)
 ALARM_STATES = frozenset(state for state in PowerState if state.is_alarm)
 # Activities in which ``async_set_power`` sends nothing: the effect of a power
 # command there is undocumented or unsafe.
@@ -115,8 +116,10 @@ TOGGLE_BLOCKED_STATES = frozenset(
 
 
 class PowerResult(StrEnum):
-    """Outcome of an absolute power command."""
+    """Outcome of ``async_set_power`` and ``async_clear_alarm``."""
 
+    # The command was sent and acknowledged: the toggle, or the absolute on or
+    # off command of boards that have one.
     TOGGLED = "toggled"
     UNCHANGED = "unchanged"
     BLOCKED = "blocked"

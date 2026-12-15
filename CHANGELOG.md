@@ -12,9 +12,9 @@ All notable changes to this project are documented here. The format follows
   alone.** `params_model1` is chosen only for `model: 1` with the answer fields
   of firmware 0.42 (`bk`, none of the fields other firmwares and boards send):
   a Ravelli AIR-TOUCH board also answers `model: 1`, with other registers and
-  scales. Any other board (other model, firmware 0.79 with its scales and
-  customisation code, Ravelli 0.51...) is read with the new `params_generic`
-  profile instead of `params_model1`, with a warning.
+  scales. Each other profile recognises its own boards (see Added); a board
+  no profile recognises is read with the new `params_generic` profile instead
+  of `params_model1`, with a warning.
 - **A board that is not recognised is never written to.** `params_generic` is
   read only (`Profile.writable` is false): writes, power commands, the raw
   toggle and alarm clearing raise `PelletStoveUnsupportedError` without
@@ -24,7 +24,20 @@ All notable changes to this project are documented here. The format follows
   dialect's default profile. When the first call writes, the client reads
   category 2 first. Dialects with one profile are unchanged.
 - On firmware 0.79, the full state no longer fails on the preferences of
-  category 11: `params_generic` reads category 2 only.
+  category 11: these boards are read with `params_model0` or
+  `params_generic`, which read category 2 only.
+- **Breaking:** `async_get_module_id` raises `PelletStoveValueError` (a
+  `PelletStoveError`) for an invalid host, instead of a bare `ValueError`,
+  and applies the host rules of `PelletStove` (a path is refused).
+- **Breaking:** removed unused names: `aiowinet.const.CATEGORY_COMMON`,
+  `CATEGORY_DIAGNOSTICS` and `CATEGORY_PREFERENCES`,
+  `aiowinet.models.POWER_STATE_LABELS` and `ON_STATES` (use
+  `StoveStatus.label` and `is_on`), `aiowinet.dialects.params.decode_alarms`
+  (use `Profile.decode_alarms`) and `aiowinet.dialects.PLANNED_DIALECTS`
+  (always empty).
+- `aiowinet.report.API_KEY_GET_SETTINGS` moved to `aiowinet.const`, with the
+  request paths (`PATH_GET_REGISTERS`, `PATH_SET_REGISTER`).
+- `yarl`, imported by the package, is now a declared dependency.
 
 ### Added
 

@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from aiowinet import PelletStoveConnectionError
+from aiowinet import PelletStoveConnectionError, PelletStoveValueError
 from aiowinet.discovery import (
     DiscoveredModule,
     async_discover,
@@ -71,3 +71,10 @@ async def test_discover_nothing(params_server) -> None:
         await async_discover(0.2, target="127.0.0.1", port=params_server.discovery_port)
         == []
     )
+
+
+@pytest.mark.parametrize("host", ["bad host:99999", "", "stove.example/path"])
+async def test_module_id_invalid_host(host: str) -> None:
+    """An invalid host is an input error, like for PelletStove: nothing is sent."""
+    with pytest.raises(PelletStoveValueError):
+        await async_get_module_id(host, 0.1)

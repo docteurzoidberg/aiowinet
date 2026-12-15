@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 from yarl import URL
 
+from ._http import base_url
 from .exceptions import PelletStoveConnectionError
 
 DISCOVERY_PORT = 1025
@@ -40,10 +41,13 @@ def parse_discovery_reply(data: bytes) -> str | None:
 
 
 def _ip_of(host: str) -> str:
-    """IP address or host name of ``host``, without the HTTP port."""
-    parsed = URL(f"http://{host}").host
-    if not parsed:
-        raise ValueError(f"invalid host: {host!r}")
+    """IP address or host name of ``host``, without the HTTP port.
+
+    ``host`` follows the rules of ``PelletStove``: an invalid one raises
+    ``PelletStoveValueError``.
+    """
+    parsed = URL(base_url(host)).host
+    assert parsed is not None  # base_url refuses a URL without a host
     return parsed
 
 
@@ -121,6 +125,7 @@ async def async_get_module_id(
     ``host`` is the address given to ``PelletStove`` (an HTTP port in it is
     ignored). The datagram is sent ``attempts`` times at most, as UDP may lose
     it. Datagrams that are not discovery answers are ignored. Raises
+    ``PelletStoveValueError`` for an invalid host and
     ``PelletStoveConnectionError`` when no answer comes.
     """
     ip = _ip_of(host)

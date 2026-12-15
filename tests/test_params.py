@@ -190,3 +190,24 @@ async def test_ram_eep_target_temperature_stays_in_whole_degrees(stove_server):
         assert await stove.async_set_target_temperature(22) == 22
         with pytest.raises(PelletStoveValueError):
             await stove.async_set_target_temperature(21.5)
+
+
+async def test_read_many_reads_each_category_once(params_server) -> None:
+    """Registers of the same category share one request, in first-seen order."""
+    regs = (p.ROOM_TEMPERATURE, p.STANDBY_MODE, p.TARGET_TEMPERATURE, p.BUZZER)
+    async with PelletStove(params_server.host, dialect="params") as stove:
+        values = await stove.async_read_many(regs)
+    assert values == {
+        "air_temperature": 19.5,
+        "standby_mode": True,
+        "target_temperature": 20.5,
+        "buzzer": False,
+    }
+    assert [req["category"] for req in params_server.requests] == ["2", "11"]
+
+
+async def test_read_many_rejects_an_incomplete_answer(params_server) -> None:
+    params_server.frames[11] = [row for row in params_server.frames[11] if row[0] != 53]
+    async with PelletStove(params_server.host, dialect="params") as stove:
+        with pytest.raises(PelletStoveResponseError, match="buzzer"):
+            await stove.async_read_many((p.ROOM_TEMPERATURE, p.BUZZER))

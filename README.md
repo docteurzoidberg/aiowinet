@@ -62,10 +62,10 @@ print(f"Power state: {state.power_state.label}")
 | `async_set_water_target_temperature(value)` | Set the water set point of a hydro stove, in whole degrees from 30 to 80 (`params_ravelli_ktr_hydro`), and return the readback. |
 | `async_set_standby_mode(enabled)` | Enable or disable the stand-by mode (the stove turns itself off above the set point and lights again below it) and return the readback (`params_model1`). |
 | `async_set_fan_level(level)` | Set the room fan level from 1 to 6 (`thermorossi`). |
-| `async_get_state(include_diagnostics=True)` | Read common status and preferences into an immutable `StoveState`. Set `include_diagnostics=False` to skip alarm and usage counters; those fields will be `None`. |
+| `async_get_state(include_diagnostics=True)` | Read the profile's state registers into an immutable `StoveState`. Set `include_diagnostics=False` to skip the profile's diagnostic registers (usage counters and last alarm, where it has them); those fields will be `None`. |
 | `async_read(register)`, `async_read_many(registers)` | Read and decode registers. Batch reads issue one request per register category. |
 | `async_write(register, value)` | Validate and write a register, then return the decoded readback. |
-| `async_set_power(on)` | Send the absolute on or off command of boards that have one (Thermorossi: refused only in alarms and unknown statuses; a new command replaces a pending one). Otherwise, toggle only when the reported state requires it and return a `PowerCommandOutcome` (`toggled`, `unchanged`, `blocked` or `pending`, plus the state read under the request lock). Unknown states and `TOGGLE_BLOCKED_STATES` (final cleaning, standby, alarms) block toggles. The stove typically reports the new power state a minute or more after a toggle and keeps the old state until then, and a second toggle would cancel the first: until a read confirms the command, `async_set_power` returns `pending` and sends nothing. Lighting or running confirms "on"; final cleaning or off confirms "off" (every shutdown ends with final cleaning); an alarm ends the attempt. The guard is dropped after `power_guard` seconds without confirmation. `PelletStovePowerOutcomeUnknownError` means the toggle was sent without a readable acknowledgement; the guard stays in place. |
+| `async_set_power(on)` | Send the absolute on or off command of boards that have one (Thermorossi and Ravelli: refused only in alarms and unknown statuses, Ravelli boards lit from off only; a new command replaces a pending one). Otherwise, toggle only when the reported state requires it and return a `PowerCommandOutcome` (`toggled`, `unchanged`, `blocked` or `pending`, plus the state read under the request lock). Unknown states and `TOGGLE_BLOCKED_STATES` (final cleaning, standby, alarms) block toggles. The stove typically reports the new power state a minute or more after a toggle and keeps the old state until then, and a second toggle would cancel the first: until a read confirms the command, `async_set_power` returns `pending` and sends nothing. Lighting or running confirms "on"; final cleaning or off confirms "off" (every shutdown ends with final cleaning); an alarm ends the attempt. The guard is dropped after `power_guard` seconds without confirmation. `toggled` means a command was sent and acknowledged, toggle or absolute. `PelletStovePowerOutcomeUnknownError` means the command was sent without a readable acknowledgement; the guard stays in place. |
 | `async_clear_alarm()` | Clear an alarm as the stove's panel does, by turning it off: the alarm is cleared, the stove runs its final cleaning, then is off and can be lit again. Sends nothing outside alarm states (`blocked`); guarded like a shutdown (`pending` until final cleaning or off). `params_model1` and `thermorossi` profiles; how to clear an alarm in `ram_eep` is not established yet. |
 | `pending_power`, `clear_pending_power()` | The requested state of an unconfirmed power command (`True`, `False` or `None`), and a way to forget it after checking the stove. |
 | `async_toggle_power()` | Send the raw toggle command, bypassing every guard. Prefer `async_set_power` when you know the desired state. |
@@ -108,7 +108,9 @@ module_id = await async_get_module_id("192.168.1.40")  # one module
 ```
 
 `async_get_module_id` sends the datagram again when no answer comes (UDP may
-lose it), then raises `PelletStoveConnectionError`.
+lose it), then raises `PelletStoveConnectionError`. It takes the host given to
+`PelletStove` (an HTTP port in it is ignored); an invalid host raises
+`PelletStoveValueError`.
 
 ## Profiles
 
@@ -205,9 +207,11 @@ per profile:
   open hatch); extractor speed on AIR-RDS. On KTR-HYDRO, water temperature
   and set point; `power_level` is 0 (MIN) or 1 (MAX) and is never written.
   Not yet: AIR-TOUCH (it also answers `model: 1`) and the other boards.
-- `params_generic`: any other "params" board (Ravelli, Piazzetta, Extraflame,
-  Stufe a Pellet Italia, other firmwares): status, room temperature, set point
-  and power, with the scales the module sends (0.79); values may be wrong.
+- `params_generic`: any "params" board no other profile recognises (Ravelli
+  AIR-TOUCH and other Ravelli boards, Piazzetta, Extraflame, Stufe a Pellet
+  Italia, other firmwares): status, room temperature, set point and power,
+  with the scales the module sends (0.79); values may be wrong, and nothing is
+  written.
 - `thermorossi`: map from other projects (thermorossi-ha; the Slimquadro 9 Evo
   shares the main registers), firmwares 0.73 and 0.81 reported; status (off),
   set point, power, fan levels 1–5 and flue temperature seen on real stoves by
@@ -256,10 +260,22 @@ async def test_reads_the_stove() -> None:
         assert state.power_state.is_on
 ```
 
-`FakeParamsStove`, `FakeParams079Stove` (a module model 0 with firmware 0.79,
-its category 2 taken from a real capture), `FakeRamEepStove` and
-`FakeRegistersStove` record the requests they receive and
-can reproduce quirks of real modules: stray data after the JSON body
+There is one fake module per profile; `aiowinet.testing.FAKE_MODULES` gives,
+for each profile name, its class, its arguments and whether its register
+answers are a published real answer or synthetic:
+
+| Fake module | Profile | Register answers |
+| --- | --- | --- |
+| `FakeParamsStove` | `params_model1` | synthetic |
+| `FakeParams079Stove` | `params_model0` (module model 0, firmware 0.79) | category 2 and settings of a published capture |
+| `FakeParams017Stove` | `params_model5_air` (module model 5, firmware 0.17) | published |
+| `FakeRavelliStove(board)` | Ravelli profiles; `board` is `"air_rds"`, `"ktr_air"`, `"ktr_air_bldc"` or `"ktr_hydro"` | published |
+| `FakeRegistersStove` | `thermorossi` | synthetic |
+| `FakeRamEepStove` | `ram_eep_micronova` | synthetic |
+| `FakeBestoveStove` | `ram_eep_bestove` | published |
+
+They record the requests they receive and can reproduce quirks of real
+modules: stray data after the JSON body
 (`trailing_data`), an answer for another category (`wrong_category`), stale
 values (`freeze()`), slow answers (`delay`), HTTP errors (`status`) and
 rejected commands (`toggle_body`).
@@ -305,23 +321,27 @@ on a real stove.
 | `PelletStoveConnectionError` | Transport failure or timeout: the stove could not be reached |
 | `PelletStoveResponseError` | HTTP error status, or malformed, incomplete, or rejected response |
 | `PelletStoveRejectedError` | Explicit rejection by the stove; a `PelletStoveResponseError` |
-| `PelletStovePowerOutcomeUnknownError` | A power toggle was sent but its acknowledgement was lost or unreadable |
+| `PelletStovePowerOutcomeUnknownError` | A power command was sent but its acknowledgement was lost or unreadable |
 | `PelletStoveReadOnlyError` | Attempted write to a read-only register |
 | `PelletStoveUnsupportedDialectError` | The stove answers in a format this version cannot read; a `PelletStoveResponseError` |
-| `PelletStoveUnsupportedError` | The operation does not exist in the stove's dialect |
+| `PelletStoveUnsupportedError` | The operation is not available with the stove's profile, or the profile only reads (a board that is not recognised) |
 | `PelletStoveValueError` | Invalid host or unsupported or out-of-range input; also a `ValueError` |
 
 ## Compatibility
 
-Requires Python **3.11 or later** and `aiohttp>=3.9,<4`. CI tests Python 3.11,
+Requires Python **3.11 or later**, `aiohttp>=3.9,<4` and `yarl>=1.9,<2`. CI tests Python 3.11,
 3.12, 3.13, and 3.14. The package includes type information.
 
 The stove's Wi-Fi module and firmware must expose the local HTTP form API
-and one of the register layouts defined in this package. The `params` map is
-the one of module model 1, verified on an Invicta Fontica 8 with module
-firmware 0.42; its status category is read last, because these modules seem
-to refresh from the stove only the categories they are asked for often. Compatibility
-depends on the register layout; the package does not verify models by name.
+and answer in one of the dialects of this package (`ram_eep`, `params`,
+`registers`). The board is recognised from its answers, never from a model
+name: each profile has a signature (fields of the answer, register list),
+and a board no profile recognises is only read (see [Profiles](#profiles)).
+`params_model1` was verified on a real stove (Invicta Fontica 8, module
+firmware 0.42) and `ram_eep_micronova` is the map of aiopelletstove 1.x; the
+other profiles come from answers published by other projects. The status category is read last, because these modules seem to
+refresh from the stove only the categories they are asked for; the first
+state read reuses the category read to recognise the board (category 2).
 Requests use plain HTTP with no login handshake or internal retries. A
 timeout applies to each request, so operations spanning several categories
 can take longer than one timeout.

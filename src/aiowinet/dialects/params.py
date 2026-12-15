@@ -540,11 +540,6 @@ PARAMS_GENERIC = Profile(
 )
 
 
-def decode_alarms(power_state: StoveStatus, bits: int) -> frozenset[StoveAlarm]:
-    """Alarms set in register 3; it means nothing outside alarm states."""
-    return PARAMS_MODEL1.decode_alarms(power_state, bits)
-
-
 def _positive(payload: Mapping[str, object], key: str) -> float | None:
     value = payload.get(key)
     if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
