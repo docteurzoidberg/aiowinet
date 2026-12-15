@@ -88,21 +88,32 @@ PARAMS_079_FIELDS: dict[str, Any] = {
     "inetTime": [2026, 11, 8, 15, 57, 0, 0, 7],
 }
 
-# Synthetic key=019 answer of a firmware 0.79 module: the fields other projects
-# report (notarobot63/thermorossi-ha, Th3ABombs/winet-ha-integration), with the
-# values of the capture above; not a capture itself. Firmware 0.42 and 0.43
-# answer {"result": false}.
+# key=019 answer of the same module, in the same capture (published in
+# notarobot63/thermorossi-ha issue 4; module name removed). Firmware 0.42 and
+# 0.43 answer {"result": false}.
 SETTINGS_079: dict[str, Any] = {
+    "key": "019",
+    "fwUpdate": False,
     "tempDiv": 0.5,
     "setTempDiv": 1,
     "numPower": 5,
-    "custom": 65535,
+    "mode": 3,
+    "modeThreeshold": 0,
     "model": 0,
-    "isOld": False,
+    "localWeb": 1,
+    "uart": [1200, 2],
     "isForcedOld": False,
-    "mode": 0,
+    "isOld": False,
+    "custom": 65535,
     "tStart": 22,
     "tStop": 24,
+    "weekDay": 7,
+    **{
+        day: [8, 12, 150, 156, 52, 68, 68, 95]
+        for day in ("mon", "tue", "wed", "thu", "fri")
+    },
+    "sat": [8, 12, 150, 164, 52, 68, 68, 95],
+    "sun": [8, 12, 150, 164, 52, 68, 68, 95],
 }
 
 # Synthetic Thermorossi registers ([index, value]): working (3, with the
@@ -437,9 +448,9 @@ class FakeParamsStove(FakeStove):
 class FakeParams079Stove(FakeParamsStove):
     """A module model 0 with firmware 0.79, answering in the "params" dialect.
 
-    Category 2 and its extra fields come from a capture (``PARAMS_079_FRAMES``);
-    the module settings (``key=019``) are synthetic. Other categories answer an
-    empty list until a real module shows what they hold.
+    Category 2, its extra fields and the module settings (``key=019``) come
+    from one capture (``PARAMS_079_FRAMES``, ``SETTINGS_079``). Other
+    categories answer an empty list until a real module shows what they hold.
     """
 
     def __init__(self, frames: dict[int, list[list[int]]] | None = None):

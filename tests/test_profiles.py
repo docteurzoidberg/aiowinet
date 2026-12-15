@@ -116,6 +116,7 @@ async def test_forced_profile_writes_on_any_board(params_server):
 def test_profiles_by_name():
     assert set(PROFILES) == {
         "params_model1",
+        "params_model0",
         "params_generic",
         "ram_eep_micronova",
         "thermorossi",

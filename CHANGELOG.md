@@ -30,10 +30,15 @@ All notable changes to this project are documented here. The format follows
 
 - `Profile.matches` (recognises a board from a register answer) and
   `Profile.writable`; `aiowinet.dialects.params.is_model1_board`.
-
-### Removed
-
-- `aiowinet.dialects.params.DEFAULT_CUSTOM_CODE`, no longer used.
+- `params_model0` profile (experimental): module model 0 with firmware 0.79
+  and the default customisation code (65535), from a capture published in
+  notarobot63/thermorossi-ha issue 4 and the documentation of
+  Th3ABombs/winet-ha-integration. Category 2 only: status, room temperature,
+  flue temperature (raw + 30 C), set point and power with the module's scales,
+  alarm bits in alarm states; set point, power and the toggle are written as
+  the module web application does. Clearing an alarm is not known yet.
+- `aiowinet.testing.SETTINGS_079` is now the real `key=019` answer of that
+  module, from the same capture.
 
 ## [0.3.0] - 2026-12-14
 

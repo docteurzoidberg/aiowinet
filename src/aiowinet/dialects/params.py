@@ -123,6 +123,56 @@ PARAMS_MODEL1 = Profile(
     matches=is_model1_board,
 )
 
+# Customisation code of the module's default tables (firmware 0.79); the
+# module web application switches tables for about a hundred other codes.
+DEFAULT_CUSTOM_CODE = 65535
+
+# Module model 0 (firmware 0.79, default customisation code): the module sends
+# its scales with every answer, so these are only the scales it sent so far.
+FLUE_TEMPERATURE = Register("flue_temperature", "param", 4, read_only=True, offset=30)
+MODEL0_TARGET_TEMPERATURE = dataclasses.replace(TARGET_TEMPERATURE, scale=1.0)
+
+
+def is_model0_default_board(payload: Mapping[str, object]) -> bool:
+    """Tell whether a register answer comes from the board of PARAMS_MODEL0."""
+    return (
+        payload.get("model") == 0
+        and payload.get("custom") == DEFAULT_CUSTOM_CODE
+        and "setTempDiv" in payload
+    )
+
+
+PARAMS_MODEL0 = Profile(
+    name="params_model0",
+    dialect="params",
+    status=PowerState,
+    power_state=POWER_STATE,
+    target_temperature=MODEL0_TARGET_TEMPERATURE,
+    power_level=POWER_LEVEL,
+    # Category 2 only: what other categories hold on this board is not known.
+    state_registers=(
+        ROOM_TEMPERATURE,
+        POWER_STATE,
+        ALARM_BITS,
+        FLUE_TEMPERATURE,
+        MODEL0_TARGET_TEMPERATURE,
+        POWER_LEVEL,
+    ),
+    alarm_bits=ALARM_BITS,
+    alarm_names=ALARM_BIT_NAMES,
+    # How to clear an alarm on this board has not been seen yet.
+    alarm_clear_request=None,
+    source=(
+        "notarobot63/thermorossi-ha (MIT), issue 4: capture of a firmware 0.79"
+        " module, model 0, customisation code 65535 (lighting, set point and"
+        " power writes read back, toggle); Th3ABombs/winet-ha-integration (MIT):"
+        " flue temperature, raw + 30 C"
+    ),
+    # Seen on the stoves of other projects, not through this library yet.
+    verified_on="",
+    matches=is_model0_default_board,
+)
+
 # Fallback for a board no profile recognises: the registers every "params"
 # board seen so far holds (status 2, room 0, set point 50, power 51), with the
 # scales of PARAMS_MODEL1 unless the module sends its own. Values may be wrong
@@ -208,7 +258,7 @@ class ParamsDialect:
 
     name = "params"
     # The default (first) profile, the recognised ones, then the fallback.
-    profiles: tuple[Profile, ...] = (PARAMS_MODEL1, PARAMS_GENERIC)
+    profiles: tuple[Profile, ...] = (PARAMS_MODEL1, PARAMS_MODEL0, PARAMS_GENERIC)
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("params"), list)

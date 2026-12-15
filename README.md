@@ -131,20 +131,21 @@ stove](#reporting-a-new-stove)).
 | Profile | Dialect | Stoves | Module firmware | Status |
 | --- | --- | --- | --- | --- |
 | `params_model1` | `params` | **Invicta** (Fontica 8, verified); recognised from `model: 1` with the answer fields of firmware 0.42 | 0.42 | **verified** on an Invicta Fontica 8, firmware 0.42 |
+| `params_model0` | `params` | module model 0 with the default customisation code (65535): stoves of other projects (Thermorossi, and others that answer the same) | 0.79 | **experimental**: from a published capture (notarobot63/thermorossi-ha issue 4) and Th3ABombs/winet-ha-integration; set point, power and toggle written as the module web application does |
 | `params_generic` | `params` | any other "params" board (Ravelli, Piazzetta, Extraflame, Stufe a Pellet Italia, other firmwares): status, room temperature, set point and power, with the scales the module sends (0.79) | any | **read only**, values may be wrong |
 | `thermorossi` | `registers` | **Thermorossi** (thermorossi-ha; the IDRA 21 hydro and Slimquadro 9 Evo share the main registers) | 0.73, 0.81 reported | **experimental**: map from other projects, not confirmed through this library yet |
 | `ram_eep_micronova` | `ram_eep` | Micronova boards answering with RAM/EEPROM addresses (reported: Duepi EVO, Bestove) | not documented | the aiopelletstove 1.x map |
 
 What each profile provides:
 
-| | `params_model1` | `thermorossi` | `ram_eep_micronova` |
-| --- | --- | --- | --- |
-| Room temperature, set point, power level | ✓ (half degrees) | ✓ (quarter degrees; no room probe: `None`; power written 1–5, since 0 stops some boards) | ✓ |
-| Status table | Micronova (`PowerState`) | Thermorossi (`ThermorossiStatus`) | Micronova (`PowerState`) |
-| On and off | toggle, guarded | absolute write of register 1 | toggle, guarded |
-| Alarms | 8 named alarms, in alarm states | 17 named alarms, in every status | last alarm code (diagnostics) |
-| Clear an alarm (`async_clear_alarm`) | ✓ (the toggle) | ✓ (turning off) | not established |
-| Other | room fan 50–100 %, stand-by, buzzer | fan level 1–6, flue temperature, low pellets | flue temperature, current power, fan speed, fans 2 and 3, counters |
+| | `params_model1` | `params_model0` | `thermorossi` | `ram_eep_micronova` |
+| --- | --- | --- | --- | --- |
+| Room temperature, set point, power level | ✓ (half degrees) | ✓ (scales sent by the module: half degrees for the room, whole degrees for the set point) | ✓ (quarter degrees; no room probe: `None`; power written 1–5, since 0 stops some boards) | ✓ |
+| Status table | Micronova (`PowerState`) | Micronova (`PowerState`) | Thermorossi (`ThermorossiStatus`) | Micronova (`PowerState`) |
+| On and off | toggle, guarded | toggle, guarded | absolute write of register 1 | toggle, guarded |
+| Alarms | 8 named alarms, in alarm states | 8 named alarms, in alarm states (none seen yet) | 17 named alarms, in every status | last alarm code (diagnostics) |
+| Clear an alarm (`async_clear_alarm`) | ✓ (the toggle) | not established | ✓ (turning off) | not established |
+| Other | room fan 50–100 %, stand-by, buzzer | flue temperature | fan level 1–6, flue temperature, low pellets | flue temperature, current power, fan speed, fans 2 and 3, counters |
 
 A stove "reported" in the table was seen by another project with the same
 answers; the library has not been tried on it. If the stove you use is
