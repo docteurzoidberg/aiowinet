@@ -149,7 +149,8 @@ SETTINGS_017: dict[str, Any] = {
 # code), register rows and the other fields of the answer (module names and
 # network fields removed). AIR-RDS: tests/fixtures/air_rds.json, stove off;
 # KTR-AIR: issue 9 (Ravelli Olympia), off; KTR-AIR BLDC: issue 1 (Ravelli
-# Flexi 7), off, and issue 10 (Flexi 9), flame present.
+# Flexi 7), off, and issue 10 (Flexi 9), flame present; KTR-HYDRO: issue 2,
+# off, water 20 C (40 x 0.5), room 19 C, water set point 70, MAX (51 = 1).
 RAVELLI_BOARDS: dict[str, tuple[int, dict[int, list[list[int]]], dict[str, Any]]] = {
     "air_rds": (
         7,
@@ -221,6 +222,38 @@ RAVELLI_BOARDS: dict[str, tuple[int, dict[int, list[list[int]]], dict[str, Any]]
             "chrono": 0,
             "alr": "",
             "inetTime": [2026, 10, 11, 0, 18, 42],
+        },
+    ),
+    "ktr_hydro": (
+        6,
+        {
+            2: [
+                [0, 0],
+                [1, 40],
+                [2, 0],
+                [3, 0],
+                [5, 0],
+                [6, 19],
+                [7, 21],
+                [8, 0],
+                [9, 19],
+                [10, 184],
+                [37, 1],
+                [46, 2],
+                [49, 70],
+                [50, 21],
+                [51, 1],
+                [69, 5],
+                [70, 5],
+            ]
+        },
+        {
+            "localWeb": 1,
+            "authLevel": 0,
+            "signal": 3,
+            "flame": 1,
+            "chrono": 1,
+            "alr": "",
         },
     ),
 }
@@ -652,9 +685,9 @@ class FakeParams017Stove(FakeParamsStove):
 class FakeRavelliStove(FakeParamsStove):
     """A Ravelli module with firmware 0.51 ("params" dialect, no ``bk`` field).
 
-    ``board`` is a key of ``RAVELLI_BOARDS``: ``"air_rds"``, ``"ktr_air"`` or
-    ``"ktr_air_bldc"``. Category 2 comes from a published answer; other
-    categories answer an empty list.
+    ``board`` is a key of ``RAVELLI_BOARDS``: ``"air_rds"``, ``"ktr_air"``,
+    ``"ktr_air_bldc"`` or ``"ktr_hydro"``. Category 2 comes from a published
+    answer; other categories answer an empty list.
     """
 
     def __init__(self, board: str = "air_rds"):

@@ -297,6 +297,31 @@ _RAVELLI_KTR_BLDC_STATUSES: dict[int, tuple[str, Activity]] = {
     if code not in (6, 10)
 }
 
+
+class RavelliKtrHydroStatus(StoveStatus):
+    """Status table of the Ravelli KTR-HYDRO board, read on its remote."""
+
+    OFF = 0
+    WAITING_START = 1
+    IGNITION = 2
+    WORKING = 5
+    FINAL_CLEANING = 7
+    ECO_STOP = 8
+
+    @classmethod
+    def describe(cls, code: int) -> tuple[str, Activity] | None:
+        return _RAVELLI_KTR_HYDRO_STATUSES.get(code)
+
+
+# One cycle read on the remote: 0 off, 1 hourglass and cleaning icon, 2 "ON",
+# 5 "MOD", 8 "ECO" with an hourglass, 7 "OFF" with the flame icon. Codes 3, 4,
+# 6 and 9 were never seen, nor any alarm.
+_RAVELLI_KTR_HYDRO_STATUSES: dict[int, tuple[str, Activity]] = {
+    code: entry
+    for code, entry in _RAVELLI_KTR_AIR_STATUSES.items()
+    if code in (0, 1, 2, 5, 7, 8)
+}
+
 # Whole degrees on every Ravelli board (41 is read as "MAN", manual mode, and
 # is never written); the KTR boards keep the room temperature of the remote
 # in register 6, register 0 stays at 0.
@@ -344,6 +369,52 @@ PARAMS_RAVELLI_AIR_RDS = Profile(
 )
 
 _KTR_REGISTERS = frozenset({0, 2, 3, 5, 6, 7, 8, 9, 10, 37, 50, 51, 175})
+
+# KTR-HYDRO: water in register 1, in half degrees (38 while the remote showed
+# 19 C); water set point in register 49, in whole degrees (81 is read as
+# "MAN" and is never written). Register 51 is 0 (MIN) or 1 (MAX), not a power
+# level from 1 to 5: it is read as the power level and never written.
+RAVELLI_HYDRO_WATER_TEMPERATURE = Register(
+    "water_temperature", "param", 1, fmt=float, read_only=True, scale=0.5
+)
+RAVELLI_HYDRO_WATER_TARGET = Register(
+    "water_target_temperature", "param", 49, fmt=float, minimum=30, maximum=80
+)
+RAVELLI_HYDRO_MIN_MAX = Register("power_level", "param", 51, read_only=True)
+
+PARAMS_RAVELLI_KTR_HYDRO = Profile(
+    name="params_ravelli_ktr_hydro",
+    dialect="params",
+    status=RavelliKtrHydroStatus,
+    power_state=POWER_STATE,
+    target_temperature=RAVELLI_TARGET_TEMPERATURE,
+    power_level=RAVELLI_HYDRO_MIN_MAX,
+    state_registers=(
+        RAVELLI_KTR_ROOM_TEMPERATURE,
+        RAVELLI_HYDRO_WATER_TEMPERATURE,
+        POWER_STATE,
+        ALARM_BITS,
+        RAVELLI_TARGET_TEMPERATURE,
+        RAVELLI_HYDRO_WATER_TARGET,
+        RAVELLI_HYDRO_MIN_MAX,
+    ),
+    # Register 3 read 0 in every download; no alarm was seen on this board.
+    alarm_bits=ALARM_BITS,
+    alarm_codes={},
+    water_target_temperature=RAVELLI_HYDRO_WATER_TARGET,
+    power_requests=RAVELLI_POWER_REQUESTS,
+    power_toggle_request=None,
+    source=(
+        f"{_RAVELLI_SOURCE}; categories 0 to 12 posted in its issue 2, status"
+        " codes, water and room temperatures read on the remote; on and off,"
+        " room and water set points reported to work from Home Assistant"
+    ),
+    verified_on="",
+    stoves=("Ravelli: KTR-HYDRO board",),
+    matches=ravelli_board(
+        6, frozenset({0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 37, 46, 49, 50, 51, 69, 70})
+    ),
+)
 
 PARAMS_RAVELLI_KTR_AIR = Profile(
     name="params_ravelli_ktr_air",
@@ -398,6 +469,7 @@ RAVELLI_PROFILES = (
     PARAMS_RAVELLI_AIR_RDS,
     PARAMS_RAVELLI_KTR_AIR,
     PARAMS_RAVELLI_KTR_AIR_BLDC,
+    PARAMS_RAVELLI_KTR_HYDRO,
 )
 
 # Module model 5 ("AIR" in ``stoveName``) with firmware 0.17: answers without
@@ -528,6 +600,11 @@ def _bool_or_none(values: Mapping[str, Value], name: str) -> bool | None:
     return None if value is None else bool(value)
 
 
+def _float_or_none(values: Mapping[str, Value], name: str) -> float | None:
+    value = values.get(name)
+    return None if value is None else float(value)
+
+
 def _extractor_speed(status: StoveStatus, values: Mapping[str, Value]) -> int | None:
     speed = _int_or_none(values, "fan_speed")
     # A stopped extractor reads 0, which decodes to the offset alone.
@@ -620,6 +697,8 @@ class ParamsDialect:
             fan3_regulation=None,
             alarms=alarms,
             room_fan=_int_or_none(values, "room_fan"),
+            water_temperature=_float_or_none(values, "water_temperature"),
+            water_target_temperature=_float_or_none(values, "water_target_temperature"),
         )
 
 

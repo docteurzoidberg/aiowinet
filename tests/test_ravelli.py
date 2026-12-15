@@ -6,6 +6,7 @@ import pytest
 from aiowinet import (
     Activity,
     PelletStove,
+    PelletStoveReadOnlyError,
     PelletStoveResponseError,
     PelletStoveUnsupportedError,
     PelletStoveValueError,
@@ -16,6 +17,7 @@ from aiowinet.dialects.params import (
     STANDBY_MODE,
     RavelliKtrAirStatus,
     RavelliKtrBldcStatus,
+    RavelliKtrHydroStatus,
     RavelliRdsStatus,
 )
 from aiowinet.testing import RAVELLI_KTR_AIR_BLDC_RUNNING, FakeRavelliStove
@@ -27,6 +29,7 @@ from aiowinet.testing import RAVELLI_KTR_AIR_BLDC_RUNNING, FakeRavelliStove
         ("air_rds", "params_ravelli_air_rds", 22.0, 22.0, 1),
         ("ktr_air", "params_ravelli_ktr_air", 15.0, 22.0, 2),
         ("ktr_air_bldc", "params_ravelli_ktr_air_bldc", 0.0, 19.0, 4),
+        ("ktr_hydro", "params_ravelli_ktr_hydro", 19.0, 21.0, 1),
     ],
 )
 async def test_boards_are_recognised(board, profile, room, target, power):
@@ -161,3 +164,73 @@ async def test_profile_is_chosen_from_category_2():
         await stove.async_get_state()
         assert stove.profile is not None
         assert stove.profile.name == "params_ravelli_ktr_air"
+
+
+async def test_ktr_hydro_reads_the_water():
+    async with FakeRavelliStove("ktr_hydro") as fake, PelletStove(fake.host) as stove:
+        state = await stove.async_get_state()
+    # Register 1 in half degrees, register 49 in whole degrees.
+    assert state.water_temperature == 20.0
+    assert state.water_target_temperature == 70.0
+    assert state.power_state is RavelliKtrHydroStatus.OFF
+    assert state.alarms == frozenset()
+
+
+async def test_water_is_none_on_boards_without_water():
+    async with FakeRavelliStove("ktr_air") as fake, PelletStove(fake.host) as stove:
+        state = await stove.async_get_state()
+        with pytest.raises(PelletStoveUnsupportedError, match="Water set point"):
+            await stove.async_set_water_target_temperature(60)
+    assert (state.water_temperature, state.water_target_temperature) == (None, None)
+
+
+async def test_ktr_hydro_water_set_point():
+    async with FakeRavelliStove("ktr_hydro") as fake, PelletStove(fake.host) as stove:
+        assert await stove.async_set_water_target_temperature(65) == 65.0
+        # 81 is "MAN" on the remote: read, never written.
+        with pytest.raises(PelletStoveValueError, match="maximum is 80"):
+            await stove.async_set_water_target_temperature(81)
+        with pytest.raises(PelletStoveValueError, match="minimum is 30"):
+            await stove.async_set_water_target_temperature(25)
+    assert {"key": "002", "memory": "1", "regId": "49", "value": "65"} in (
+        fake.requests
+    )
+
+
+async def test_ktr_hydro_min_max_is_never_written():
+    async with FakeRavelliStove("ktr_hydro") as fake, PelletStove(fake.host) as stove:
+        with pytest.raises(PelletStoveReadOnlyError):
+            await stove.async_set_power_level(0)
+    assert all(req["key"] == "020" for req in fake.requests)
+
+
+@pytest.mark.parametrize(
+    "status,activity",
+    [
+        (RavelliKtrHydroStatus.WAITING_START, Activity.STARTING),
+        (RavelliKtrHydroStatus.IGNITION, Activity.STARTING),
+        (RavelliKtrHydroStatus.WORKING, Activity.ON),
+        (RavelliKtrHydroStatus.FINAL_CLEANING, Activity.SHUTTING_DOWN),
+        (RavelliKtrHydroStatus.ECO_STOP, Activity.STANDBY),
+        # Never seen on this board: unknown.
+        (4, Activity.UNKNOWN),
+    ],
+)
+async def test_ktr_hydro_statuses(status, activity):
+    async with FakeRavelliStove("ktr_hydro") as fake:
+        fake.power_state = status
+        async with PelletStove(fake.host) as stove:
+            state = await stove.async_get_state()
+    assert state.power_state.activity == activity
+
+
+async def test_ktr_hydro_on_and_off_are_absolute():
+    async with FakeRavelliStove("ktr_hydro") as fake, PelletStove(fake.host) as stove:
+        assert (await stove.async_set_power(True)).result == PowerResult.TOGGLED
+        fake.power_state = RavelliKtrHydroStatus.WORKING
+        assert (await stove.async_set_power(False)).result == PowerResult.TOGGLED
+    commands = [req for req in fake.requests if req["key"] == "022"]
+    assert commands == [
+        {"key": "022", "status": "1"},
+        {"key": "022", "status": "0"},
+    ]

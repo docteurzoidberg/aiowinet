@@ -72,6 +72,17 @@ All notable changes to this project are documented here. The format follows
   those plugins. `aiowinet.testing.FakeBestoveStove`. Other `ram_eep` boards
   keep `ram_eep_micronova`; the `ram_eep` dialect, now with two profiles,
   reads category 2 before its first write, like `params`.
+- `params_ravelli_ktr_hydro` profile (experimental): Ravelli KTR-HYDRO board
+  (`model` 6, firmware 0.51), from the categories 0 to 12 posted in
+  Greite/ha-ravelli-smart-wifi issue 2 and the readings its users compared
+  with the remote control: status table, room in register 6, water in
+  register 1 (half degrees), water set point in register 49 (81, "MAN", read
+  and never written), absolute on and off. Register 51 is MIN (0) or MAX (1),
+  read as the power level and never written. `FakeRavelliStove("ktr_hydro")`.
+- Water of hydro stoves: `StoveState.water_temperature` and
+  `StoveState.water_target_temperature` (`None` without water),
+  `Profile.water_target_temperature` and
+  `PelletStove.async_set_water_target_temperature()`.
 - `python -m aiowinet profiles` (`--json`): the dialects and profiles this
   version knows, whether each is verified and writable, and its stoves.
 

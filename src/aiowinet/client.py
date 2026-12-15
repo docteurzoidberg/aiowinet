@@ -610,6 +610,14 @@ class PelletStove:
             )
         )
 
+    async def async_set_water_target_temperature(self, value: float) -> float:
+        """Set the water set point of a hydro stove and return the readback."""
+        return float(
+            await self._write_dialect_register(
+                lambda p: p.water_target_temperature, "Water set point", value
+            )
+        )
+
     async def async_set_standby_mode(self, enabled: bool) -> bool:
         """Enable or disable the stand-by mode and return the readback.
 

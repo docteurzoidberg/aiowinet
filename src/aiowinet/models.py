@@ -197,6 +197,10 @@ class StoveState:
     fan_level: int | None = None
     # Pellet reserve reported low or empty, for boards that sense it.
     low_pellets: bool | None = None
+    # Water of hydro stoves (degrees C): temperature and set point; None on
+    # stoves without water or whose profile does not read it.
+    water_temperature: float | None = None
+    water_target_temperature: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

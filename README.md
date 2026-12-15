@@ -59,6 +59,7 @@ print(f"Power state: {state.power_state.label}")
 | `dialect`, `profile` | Name of the dialect the stove speaks (`"ram_eep"`, `"params"` or `"registers"`), and the `Profile` it is read with, or `None` before the first read. |
 | `async_set_target_temperature(value)`, `async_set_power_level(level)` | Set the room set point (whole degrees in `ram_eep`, half degrees in `params`) or the power level, and return the readback. |
 | `async_set_room_fan(percent)` | Set the room fan from 50 to 100 % in steps of 5 (`params_model1`). |
+| `async_set_water_target_temperature(value)` | Set the water set point of a hydro stove, in whole degrees from 30 to 80 (`params_ravelli_ktr_hydro`), and return the readback. |
 | `async_set_standby_mode(enabled)` | Enable or disable the stand-by mode (the stove turns itself off above the set point and lights again below it) and return the readback (`params_model1`). |
 | `async_set_fan_level(level)` | Set the room fan level from 1 to 6 (`thermorossi`). |
 | `async_get_state(include_diagnostics=True)` | Read common status and preferences into an immutable `StoveState`. Set `include_diagnostics=False` to skip alarm and usage counters; those fields will be `None`. |
@@ -85,7 +86,8 @@ retain their integer value with a label of `unknown_<code>`, `is_known=False`
 and the `unknown` activity. Active heating and ashpan cleaning are both `on`.
 An alarm is neither on nor off: the stove stopped and waits for the user.
 `StoveState` fields a profile does not provide are `None` (see
-[Profiles](#profiles)). In the `ram_eep_micronova` profile, off and unknown
+[Profiles](#profiles)). Hydro stoves fill `water_temperature` and
+`water_target_temperature`; they are `None` on the others. In the `ram_eep_micronova` profile, off and unknown
 states zero stale power, flue temperature, and fan speed; a fan channel with an
 unsupported code is `None`, and the client refuses a write that would
 overwrite an unknown setting on the other channel.
@@ -137,7 +139,7 @@ version, with the stoves seen answering the way each profile reads
 | `params_model1` | `params` | **Invicta** (Fontica 8, verified); recognised from `model: 1` with the answer fields of firmware 0.42 | 0.42 | **verified** on an Invicta Fontica 8, firmware 0.42 |
 | `params_model0` | `params` | module model 0 with the default customisation code (65535): stoves of other projects (Thermorossi, and others that answer the same) | 0.79 | **experimental**: from a published capture (notarobot63/thermorossi-ha issue 4) and Th3ABombs/winet-ha-integration; set point, power and toggle written as the module web application does |
 | `params_model5_air` | `params` | module model 5 with `stoveName` "AIR" (Stufe a Pellet Italia and others), recognised from its exact register list | 0.17 | **experimental**: from diagnostics published in notarobot63/thermorossi-ha (set point written from Home Assistant) and WieserJulian/WINET-Stove; set point in whole degrees, toggle |
-| `params_ravelli_air_rds`, `params_ravelli_ktr_air`, `params_ravelli_ktr_air_bldc` | `params` | **Ravelli** boards AIR-RDS (`model` 7), KTR-AIR (5, Olympia) and KTR-AIR BLDC (8, Flexi 7 and 9), recognised from the model and the exact register list of category 2 | 0.51 | **experimental**: from Greite/ha-ravelli-smart-wifi, whose stoves confirmed the registers and commands used here. Not yet: AIR-TOUCH (it also answers `model: 1`), KTR-HYDRO and the other boards |
+| `params_ravelli_air_rds`, `params_ravelli_ktr_air`, `params_ravelli_ktr_air_bldc`, `params_ravelli_ktr_hydro` | `params` | **Ravelli** boards AIR-RDS (`model` 7), KTR-AIR (5, Olympia), KTR-AIR BLDC (8, Flexi 7 and 9) and KTR-HYDRO (6, hydro: water temperature and set point), recognised from the model and the exact register list of category 2 | 0.51 | **experimental**: from Greite/ha-ravelli-smart-wifi, whose stoves confirmed the registers and commands used here. On KTR-HYDRO, `power_level` is 0 (MIN) or 1 (MAX) and is never written. Not yet: AIR-TOUCH (it also answers `model: 1`) and the other boards |
 | `params_generic` | `params` | any other "params" board (Ravelli, Piazzetta, Extraflame, Stufe a Pellet Italia, other firmwares): status, room temperature, set point and power, with the scales the module sends (0.79) | any | **read only**, values may be wrong |
 | `thermorossi` | `registers` | **Thermorossi** (thermorossi-ha; the IDRA 21 hydro and Slimquadro 9 Evo share the main registers) | 0.73, 0.81 reported | **experimental**: map from other projects, not confirmed through this library yet; status (off), set point, power, fan levels 1–5 and flue temperature seen on real stoves by other projects, alarms never |
 | `ram_eep_micronova` | `ram_eep` | Micronova boards answering with RAM/EEPROM addresses (reported: Duepi EVO); any `ram_eep` board no other profile recognises | not documented | the aiopelletstove 1.x map |
