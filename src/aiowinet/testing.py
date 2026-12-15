@@ -526,6 +526,49 @@ class FakeRamEepStove(FakeStove):
         self.set_register(int(data["regId"]), int(data["value"]), memory=memory)
 
 
+# Category 2 answer of a Bestove module (model 3, customisation code 731),
+# published in renebigot/homebridge-plugin-bestove-winet and
+# cesar7delta/homebridge-bestove (Apache-2.0), bestove_api.md: running, room
+# 17.5 C (35 x 0.5), flue 108 C (78 + 30), water 20 C, set point 18 C, power 3.
+# The fourth column is the category (2), where other modules send 0.
+BESTOVE_FRAMES: dict[int, dict[str, list[list[int]]]] = {
+    2: {
+        "eep": [[1, 125, 18, 2], [1, 127, 3, 2]],
+        "ram": [
+            [0, 1, 35, 2],
+            [0, 2, 78, 2],
+            [0, 3, 20, 2],
+            [0, 33, 4, 2],
+            [0, 51, 0, 2],
+            [0, 52, 1, 2],
+            [0, 55, 105, 2],
+        ],
+    },
+}
+BESTOVE_FIELDS: dict[str, Any] = {
+    "localWeb": True,
+    "bk": 8,
+    "authLevel": 0,
+    "model": 3,
+    "ccode": "731",
+}
+
+
+class FakeBestoveStove(FakeRamEepStove):
+    """A Bestove module ("ram/eep", model 3, ``ccode`` 731).
+
+    Category 2 is the published answer (``BESTOVE_FRAMES``); the other
+    categories answer empty, since none was published.
+    """
+
+    def __init__(self, frames: dict[int, dict[str, list[list[int]]]] | None = None):
+        super().__init__(copy.deepcopy(BESTOVE_FRAMES) if frames is None else frames)
+        self.answer_fields = copy.deepcopy(BESTOVE_FIELDS)
+
+    def _registers_answer(self, frames: Any, category: int) -> dict[str, Any]:
+        return {**self.answer_fields, **super()._registers_answer(frames, category)}
+
+
 class FakeParamsStove(FakeStove):
     """A module answering in the "params" dialect (module model 1)."""
 

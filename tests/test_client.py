@@ -124,8 +124,8 @@ async def test_concurrent_read_cannot_interleave_with_command(
         await stove.async_read(r.TOTAL_HOURS)
 
     stove_server.responder = respond
-    # The dialect is given so that no detection read precedes the command.
-    stove = PelletStove(stove_server.host, dialect="ram_eep")
+    # The profile is given so that no detection read precedes the command.
+    stove = PelletStove(stove_server.host, profile="ram_eep_micronova")
     async with stove, asyncio.timeout(5):
         await asyncio.gather(command(stove, *args), concurrent_read(stove))
     assert keys(stove_server) == [*expected, ("020", "5")]

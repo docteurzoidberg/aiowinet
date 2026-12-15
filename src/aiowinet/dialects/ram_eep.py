@@ -13,6 +13,7 @@ from ..const import API_KEY_SET_REGISTER
 from ..exceptions import PelletStoveResponseError
 from ..models import FanRegulation, PowerState, StoveState
 from .base import RegisterKey
+from .params import ALARM_BIT_NAMES
 
 
 def unpack_fans(raw: int) -> tuple[FanRegulation | None, FanRegulation | None]:
@@ -38,6 +39,9 @@ AIR_TEMPERATURE = Register(
 )
 FLUE_TEMPERATURE = Register("flue_temperature", "ram", 2, read_only=True, offset=30)
 POWER_STATE = Register("power_state", "ram", 33, read_only=True)
+# Alarm bits of Bestove boards (bit 0 first, as ALARM_BIT_NAMES); other boards
+# of this dialect report the last alarm in EEPROM 224 instead.
+ALARM_BITS = Register("alarm_bits", "ram", 51, read_only=True)
 CURRENT_POWER = Register("current_power", "ram", 52, read_only=True)
 FAN_SPEED = Register("fan_speed", "ram", 55, read_only=True, scale=10, offset=250)
 TARGET_TEMPERATURE = Register("target_temperature", "eep", 125, minimum=7, maximum=40)
@@ -76,6 +80,20 @@ COMMON_REGISTERS = (
 PREFERENCE_REGISTERS = (STANDBY_MODE, BUZZER, ENABLE_FAN, FAN_REGULATION)
 DIAGNOSTIC_REGISTERS = (LAST_ALARM, TOTAL_HOURS, PARTIAL_HOURS, IGNITION_COUNT)
 REGISTERS = COMMON_REGISTERS + PREFERENCE_REGISTERS + DIAGNOSTIC_REGISTERS
+# Module model and customisation code of the Bestove board, as its module
+# sends them with each register answer.
+BESTOVE_MODEL = 3
+BESTOVE_CUSTOM_CODE = "731"
+
+
+def is_bestove_board(payload: Mapping[str, object]) -> bool:
+    """Tell whether a register answer comes from a Bestove board."""
+    model = payload.get("model")
+    return (
+        type(model) is int
+        and model == BESTOVE_MODEL
+        and payload.get("ccode") == BESTOVE_CUSTOM_CODE
+    )
 
 
 RAM_EEP_MICRONOVA = Profile(
@@ -91,7 +109,33 @@ RAM_EEP_MICRONOVA = Profile(
     alarm_clear_request=None,
     source="aiowinet 1.x register map",
     verified_on="the aiowinet 1.x author's stove (model not documented)",
-    stoves=("Duepi: EVO", "Bestove"),
+    stoves=("Duepi: EVO",),
+)
+
+RAM_EEP_BESTOVE = Profile(
+    name="ram_eep_bestove",
+    dialect="ram_eep",
+    status=PowerState,
+    power_state=POWER_STATE,
+    target_temperature=TARGET_TEMPERATURE,
+    power_level=POWER_LEVEL,
+    # Category 2 only: the other categories of this board were never published.
+    state_registers=COMMON_REGISTERS + (ALARM_BITS,),
+    alarm_bits=ALARM_BITS,
+    alarm_names=ALARM_BIT_NAMES,
+    alarm_clear_request=None,
+    source=(
+        "renebigot/homebridge-plugin-bestove-winet and cesar7delta/homebridge-bestove"
+        " (Apache-2.0), bestove_api.md: category 2 answer of a Bestove module"
+        " (model 3, ccode 731) with its status and alarm tables; water temperature"
+        " in RAM 3 (not read here). The plugins write the set point (EEPROM 125)"
+        " and the power (EEPROM 127) and toggle with key=022: not sent here yet"
+    ),
+    verified_on="",
+    stoves=("Bestove",),
+    matches=is_bestove_board,
+    # Read only until a Bestove owner confirms the writes through this library.
+    writable=False,
 )
 
 
@@ -99,7 +143,8 @@ class RamEepDialect:
     """Micronova RAM/EEPROM registers, as served by the module."""
 
     name = "ram_eep"
-    profiles: tuple[Profile, ...] = (RAM_EEP_MICRONOVA,)
+    # The first profile is the default one: boards no other profile recognises.
+    profiles: tuple[Profile, ...] = (RAM_EEP_MICRONOVA, RAM_EEP_BESTOVE)
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("ram"), list) or isinstance(
@@ -107,6 +152,9 @@ class RamEepDialect:
         )
 
     def select_profile(self, payload: Mapping[str, object]) -> Profile:
+        for profile in self.profiles:
+            if profile.matches is not None and profile.matches(payload):
+                return profile
         return RAM_EEP_MICRONOVA
 
     def parse_registers(
@@ -141,8 +189,27 @@ class RamEepDialect:
         self, profile: Profile, values: Mapping[str, Value], include_diagnostics: bool
     ) -> StoveState:
         power_state = profile.status(int(values[profile.power_state.name]))
-        fan2, fan3 = unpack_fans(int(values["fan_regulation"]))
+        # Preferences and diagnostics are absent from the profiles that do not
+        # read them: those fields are then None.
+        fans = values.get("fan_regulation")
+        fan2, fan3 = (None, None) if fans is None else unpack_fans(int(fans))
         off = power_state.is_off or not power_state.is_known
+        alarms = (
+            None
+            if profile.alarm_bits is None
+            else profile.decode_alarms(
+                power_state, int(values[profile.alarm_bits.name])
+            )
+        )
+
+        def optional_int(name: str) -> int | None:
+            value = values.get(name) if include_diagnostics else None
+            return None if value is None else int(value)
+
+        def optional_bool(name: str) -> bool | None:
+            value = values.get(name)
+            return None if value is None else bool(value)
+
         return StoveState(
             air_temperature=float(values["air_temperature"]),
             flue_temperature=0 if off else int(values["flue_temperature"]),
@@ -151,17 +218,16 @@ class RamEepDialect:
             fan_speed=0 if off else int(values["fan_speed"]),
             target_temperature=float(values[profile.target_temperature.name]),
             power_level=int(values[profile.power_level.name]),
-            standby_mode=bool(values["standby_mode"]),
-            buzzer=bool(values["buzzer"]),
-            enable_fan=bool(values["enable_fan"]),
+            standby_mode=optional_bool("standby_mode"),
+            buzzer=optional_bool("buzzer"),
+            enable_fan=optional_bool("enable_fan"),
             fan2_regulation=fan2,
             fan3_regulation=fan3,
-            last_alarm=int(values["last_alarm"]) if include_diagnostics else None,
-            total_hours=int(values["total_hours"]) if include_diagnostics else None,
-            partial_hours=int(values["partial_hours"]) if include_diagnostics else None,
-            ignition_count=int(values["ignition_count"])
-            if include_diagnostics
-            else None,
+            last_alarm=optional_int("last_alarm"),
+            total_hours=optional_int("total_hours"),
+            partial_hours=optional_int("partial_hours"),
+            ignition_count=optional_int("ignition_count"),
+            alarms=alarms,
         )
 
 

@@ -64,6 +64,14 @@ All notable changes to this project are documented here. The format follows
   answering that way (`candidates`).
 - `Profile.stoves`: the stoves seen answering the way a profile reads, as
   "Brand: Model" (the brand alone when the model was not reported).
+- `ram_eep_bestove` profile (experimental, **read only**): Bestove boards,
+  recognised from `model: 3` with `ccode` "731", from the category 2 answer
+  published in renebigot/homebridge-plugin-bestove-winet and
+  cesar7delta/homebridge-bestove (Apache-2.0). Category 2 only, alarm bits in
+  RAM 51; nothing is written until a Bestove owner confirms the writes of
+  those plugins. `aiowinet.testing.FakeBestoveStove`. Other `ram_eep` boards
+  keep `ram_eep_micronova`; the `ram_eep` dialect, now with two profiles,
+  reads category 2 before its first write, like `params`.
 - `python -m aiowinet profiles` (`--json`): the dialects and profiles this
   version knows, whether each is verified and writable, and its stoves.
 

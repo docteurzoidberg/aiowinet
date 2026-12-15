@@ -123,6 +123,7 @@ def test_profiles_by_name():
         "params_ravelli_ktr_air_bldc",
         "params_generic",
         "ram_eep_micronova",
+        "ram_eep_bestove",
         "thermorossi",
     }
     for name, profile in PROFILES.items():
