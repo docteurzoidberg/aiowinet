@@ -175,7 +175,10 @@ THERMOROSSI = Profile(
     # alarm bits, a pellet reserve other than 0, fan level 6.
     source="notarobot63/thermorossi-ha (MIT), const.py",
     verified_on="",
-    stoves=("Thermorossi: Idra 21 Hydro", "Thermorossi: Slimquadro 9 Evo"),
+    # Not the IDRA 21 (hydro): there register 15 is a constant, on and off are
+    # written to the power register 12, and register 1, written here for on
+    # and off, has no known meaning (superzu/hydrostove-thermorossi-ha).
+    stoves=("Thermorossi: Slimquadro 9 Evo",),
 )
 
 
