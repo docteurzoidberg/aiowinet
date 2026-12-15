@@ -395,6 +395,53 @@ RAVELLI_PROFILES = (
     PARAMS_RAVELLI_KTR_AIR_BLDC,
 )
 
+# Module model 5 ("AIR" in ``stoveName``) with firmware 0.17: answers without
+# ``bk`` and without scales, the set point in whole degrees (key=019 has no
+# divisor either), the room in half degrees. Seen by notarobot63/thermorossi-ha
+# (MIT, issues 1, 5 and 8, Stufe a Pellet Italia stove) and
+# WieserJulian/WINET-Stove (MIT), with the same register list.
+MODEL5_TARGET_TEMPERATURE = Register(
+    "target_temperature", "param", 50, fmt=float, minimum=7, maximum=40
+)
+
+
+def is_model5_air_board(payload: Mapping[str, object]) -> bool:
+    """Tell whether a category 2 answer comes from the board of PARAMS_MODEL5_AIR."""
+    return (
+        payload.get("model") == 5
+        and payload.get("stoveName") == "AIR"
+        and "bk" not in payload
+        and "setTempDiv" not in payload
+        and _row_ids(payload) == frozenset({0, 2, 3, 50, 51, 199})
+    )
+
+
+PARAMS_MODEL5_AIR = Profile(
+    name="params_model5_air",
+    dialect="params",
+    status=PowerState,
+    power_state=POWER_STATE,
+    target_temperature=MODEL5_TARGET_TEMPERATURE,
+    power_level=POWER_LEVEL,
+    state_registers=(
+        ROOM_TEMPERATURE,
+        POWER_STATE,
+        ALARM_BITS,
+        MODEL5_TARGET_TEMPERATURE,
+        POWER_LEVEL,
+    ),
+    alarm_bits=ALARM_BITS,
+    alarm_names=ALARM_BIT_NAMES,
+    alarm_clear_request=None,
+    source=(
+        "notarobot63/thermorossi-ha (MIT): diagnostics in issues 1 and 5 (set"
+        " point written from Home Assistant, shown halved before its fix, then"
+        " right); WieserJulian/WINET-Stove (MIT): README answer and register map"
+    ),
+    verified_on="",
+    matches=is_model5_air_board,
+)
+
 # Fallback for a board no profile recognises: the registers every "params"
 # board seen so far holds (status 2, room 0, set point 50, power 51), with the
 # scales of PARAMS_MODEL1 unless the module sends its own. Values may be wrong
@@ -489,6 +536,7 @@ class ParamsDialect:
     profiles: tuple[Profile, ...] = (
         PARAMS_MODEL1,
         PARAMS_MODEL0,
+        PARAMS_MODEL5_AIR,
         *RAVELLI_PROFILES,
         PARAMS_GENERIC,
     )

@@ -116,6 +116,34 @@ SETTINGS_079: dict[str, Any] = {
     "sun": [8, 12, 150, 164, 52, 68, 68, 95],
 }
 
+# Categories 1 and 2 of a module model 5 ("AIR") with firmware 0.17, from
+# diagnostics published in notarobot63/thermorossi-ha issue 5 (module name and
+# network removed): stove off, room 22 C (44 x 0.5), set point 21 C.
+PARAMS_017_FRAMES: dict[int, list[list[int]]] = {
+    1: [[0, 44], [2, 0], [199, 0]],
+    2: [[0, 44], [2, 0], [3, 0], [50, 21], [51, 2], [199, 0]],
+}
+PARAMS_017_FIELDS: dict[str, Any] = {
+    "tsense": {"show": 0, "list": []},
+    "mode": 0,
+    "tStart": 19,
+    "tStop": 21,
+    "stoveName": "AIR",
+    "inetTime": [2026, 12, 5, 11, 4, 0, 0, 6],
+}
+# key=019 answer of the same module, without scales (day schedules left out).
+SETTINGS_017: dict[str, Any] = {
+    "fwUpdate": False,
+    "mode": 0,
+    "model": 5,
+    "localWeb": 1,
+    "uart": [1200, 2],
+    "authLevel": 0,
+    "tStart": 19,
+    "tStop": 21,
+    "weekDay": 0,
+}
+
 # Category 2 of Ravelli boards (firmware 0.51), from answers published by
 # Greite/ha-ravelli-smart-wifi (MIT) and its users: module model (the board
 # code), register rows and the other fields of the answer (module names and
@@ -556,6 +584,26 @@ class FakeParams079Stove(FakeParamsStove):
         self.answer_fields = copy.deepcopy(PARAMS_079_FIELDS)
         self.settings = copy.deepcopy(SETTINGS_079)
         self.module_status["fwVer"] = "0.79"
+
+
+class FakeParams017Stove(FakeParamsStove):
+    """A module model 5 ("AIR") with firmware 0.17 ("params", no ``bk``).
+
+    Categories 1 and 2 and the module settings come from published
+    diagnostics (``PARAMS_017_FRAMES``, ``SETTINGS_017``).
+    """
+
+    def __init__(self, frames: dict[int, list[list[int]]] | None = None):
+        super().__init__(PARAMS_017_FRAMES if frames is None else frames)
+        self.model = 5
+        self.answer_fields = copy.deepcopy(PARAMS_017_FIELDS)
+        self.settings = copy.deepcopy(SETTINGS_017)
+        self.module_status["fwVer"] = "0.17"
+
+    def _registers_answer(self, frames: Any, category: int) -> dict[str, Any]:
+        answer = super()._registers_answer(frames, category)
+        del answer["bk"]
+        return answer
 
 
 class FakeRavelliStove(FakeParamsStove):

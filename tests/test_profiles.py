@@ -117,6 +117,7 @@ def test_profiles_by_name():
     assert set(PROFILES) == {
         "params_model1",
         "params_model0",
+        "params_model5_air",
         "params_ravelli_air_rds",
         "params_ravelli_ktr_air",
         "params_ravelli_ktr_air_bldc",

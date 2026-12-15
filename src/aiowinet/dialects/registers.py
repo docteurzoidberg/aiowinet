@@ -167,6 +167,12 @@ THERMOROSSI = Profile(
     ),
     power_toggle_request=None,
     alarm_clear_request=None,
+    # Seen on real stoves by other projects (no raw answer published): status
+    # 1 (off), set point 15, power 12, fan 13 (levels 1 to 5) and flue 21, in
+    # tchoinard38/gladys-winet (MIT, test/devices.test.js) and
+    # igorsko/winnet_stove (GPL-3.0, facts only); register 1 on and off in
+    # daily use by the author of thermorossi-ha. Never seen: other statuses,
+    # alarm bits, a pellet reserve other than 0, fan level 6.
     source="notarobot63/thermorossi-ha (MIT), const.py",
     verified_on="",
 )

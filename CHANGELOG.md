@@ -50,6 +50,11 @@ All notable changes to this project are documented here. The format follows
   the stove from off only; alarm numbers on KTR-AIR; extractor speed on
   AIR-RDS. `aiowinet.testing.FakeRavelliStove` answers the published
   category 2 of each board.
+- `params_model5_air` profile (experimental): module model 5 with `stoveName`
+  "AIR" and firmware 0.17, from diagnostics published in
+  notarobot63/thermorossi-ha (issues 1 and 5) and WieserJulian/WINET-Stove:
+  set point in whole degrees (the module sends no scale), room in half
+  degrees, toggle. `aiowinet.testing.FakeParams017Stove`.
 - `Profile.power_requests` (absolute on and off requests) and
   `Profile.alarm_codes` (an alarm register holding one alarm number).
 
