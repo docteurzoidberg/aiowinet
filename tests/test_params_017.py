@@ -4,7 +4,7 @@ notarobot63/thermorossi-ha issue 5 (see aiowinet.testing)."""
 import pytest
 
 from aiowinet import PelletStove, PelletStoveValueError, PowerResult, PowerState
-from aiowinet.dialects.params import is_model5_air_board
+from aiowinet.profiles.micronova import is_model5_air_board
 from aiowinet.testing import PARAMS_017_FIELDS, PARAMS_017_FRAMES, FakeParams017Stove
 
 

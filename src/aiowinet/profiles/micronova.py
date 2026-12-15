@@ -1,0 +1,414 @@
+"""Micronova boards: the status table and alarms most WiNET modules report,
+and the register maps of the boards that use them.
+
+- ``ram_eep`` dialect: the map of aiopelletstove 1.x (``RAM_EEP_*``), and the
+  Bestove board.
+- ``params`` dialect: the map of module model 1 (``PARAMS_*``), verified on an
+  Invicta Fontica 8 (module firmware 0.42), and the boards of module model 0
+  (firmware 0.79) and model 5 (firmware 0.17).
+
+See WINET-API.md for the protocol reference.
+"""
+
+import dataclasses
+from collections.abc import Mapping
+
+from .._profile import AlarmBits, Profile
+from .._register import Register
+from ..const import API_KEY_TOGGLE_POWER
+from ..models import (
+    BLOCKED_ACTIVITIES,
+    Activity,
+    FanRegulation,
+    StoveAlarm,
+    StoveStatus,
+)
+from ._answers import params_register_ids
+
+
+class PowerState(StoveStatus):
+    """The Micronova status table, used by the Micronova boards' profiles.
+
+    That is ``ram_eep_micronova`` and the "params" profiles of Micronova boards
+    (``params_model1``, ``params_model0``...); other boards have their own
+    table (``ThermorossiStatus``, the Ravelli tables).
+    """
+
+    OFF = 0
+    AWAITING_FLAME_1 = 1
+    AWAITING_FLAME_2 = 2
+    LIGHTING = 3
+    RUNNING = 4
+    ASHPAN_CLEANING = 5
+    FINAL_CLEANING = 6
+    STANDBY = 7
+    ALARM = 8
+    ALARM_MEMORY = 9
+
+    @classmethod
+    def describe(cls, code: int) -> tuple[str, Activity] | None:
+        return _MICRONOVA_STATUSES.get(code)
+
+
+_MICRONOVA_STATUSES: dict[int, tuple[str, Activity]] = {
+    0: ("off", Activity.OFF),
+    1: ("awaiting_flame", Activity.STARTING),
+    2: ("awaiting_flame", Activity.STARTING),
+    3: ("lighting", Activity.STARTING),
+    4: ("on", Activity.ON),
+    5: ("on", Activity.ON),
+    6: ("final_cleaning", Activity.SHUTTING_DOWN),
+    7: ("standby", Activity.STANDBY),
+    8: ("alarm", Activity.ALARM),
+    9: ("alarm_memory", Activity.ALARM),
+}
+ALARM_STATES = frozenset(state for state in PowerState if state.is_alarm)
+TOGGLE_BLOCKED_STATES = frozenset(
+    state for state in PowerState if state.activity in BLOCKED_ACTIVITIES
+)
+
+# Alarm bits of the Micronova boards (register 3 of "params" boards, RAM 51 of
+# Bestove boards), lowest first; they mean something in alarm states only.
+MICRONOVA_ALARM_NAMES = (
+    StoveAlarm.SMOKE_PROBE_FAILURE,
+    StoveAlarm.SMOKE_OVERTEMPERATURE,
+    StoveAlarm.EXTRACTOR_MALFUNCTION,
+    StoveAlarm.FAILED_IGNITION,
+    StoveAlarm.NO_PELLETS,
+    StoveAlarm.LACK_OF_PRESSURE,
+    StoveAlarm.THERMAL_SAFETY,
+    StoveAlarm.OPEN_PELLET_COMPARTMENT,
+)
+
+# ---------------------------------------------------------------- ram_eep map
+
+
+def unpack_fans(raw: int) -> tuple[FanRegulation | None, FanRegulation | None]:
+    options = tuple(FanRegulation)
+    low, high = raw % 16, raw // 16
+    return (
+        options[low] if 0 <= low < len(options) else None,
+        options[high] if 0 <= high < len(options) else None,
+    )
+
+
+def pack_fans(fan2: FanRegulation, fan3: FanRegulation) -> int:
+    options = tuple(FanRegulation)
+    return options.index(fan2) + 16 * options.index(fan3)
+
+
+def _valid_packed_fans(raw: int) -> bool:
+    return None not in unpack_fans(raw)
+
+
+RAM_EEP_AIR_TEMPERATURE = Register(
+    "air_temperature", "ram", 1, fmt=float, read_only=True, scale=0.5
+)
+RAM_EEP_FLUE_TEMPERATURE = Register(
+    "flue_temperature", "ram", 2, read_only=True, offset=30
+)
+RAM_EEP_POWER_STATE = Register("power_state", "ram", 33, read_only=True)
+# Alarm bits of Bestove boards (bit 0 first, as MICRONOVA_ALARM_NAMES); other boards
+# of this dialect report the last alarm in EEPROM 224 instead.
+RAM_EEP_ALARM_BITS = Register("alarm_bits", "ram", 51, read_only=True)
+RAM_EEP_CURRENT_POWER = Register("current_power", "ram", 52, read_only=True)
+RAM_EEP_FAN_SPEED = Register(
+    "fan_speed", "ram", 55, read_only=True, scale=10, offset=250
+)
+# Set point bounds of the aiopelletstove 1.x map.
+RAM_EEP_TARGET_TEMPERATURE = Register(
+    "target_temperature", "eep", 125, minimum=7, maximum=40
+)
+RAM_EEP_POWER_LEVEL = Register("power_level", "eep", 127, minimum=1, maximum=5)
+RAM_EEP_LAST_ALARM = Register("last_alarm", "eep", 224, category=5, read_only=True)
+RAM_EEP_TOTAL_HOURS = Register(
+    "total_hours", "eep", 234, category=5, read_only=True, high_byte_reg_id=235
+)
+RAM_EEP_PARTIAL_HOURS = Register(
+    "partial_hours", "eep", 236, category=5, read_only=True, high_byte_reg_id=237
+)
+RAM_EEP_IGNITION_COUNT = Register(
+    "ignition_count", "eep", 238, category=5, read_only=True, high_byte_reg_id=239
+)
+RAM_EEP_STANDBY_MODE = Register("standby_mode", "eep", 77, category=11, fmt=bool)
+RAM_EEP_BUZZER = Register("buzzer", "eep", 78, category=11, fmt=bool)
+RAM_EEP_ENABLE_FAN = Register("enable_fan", "eep", 80, category=11, fmt=bool)
+RAM_EEP_FAN_REGULATION = Register(
+    "fan_regulation",
+    "eep",
+    126,
+    category=11,
+    minimum=0,
+    maximum=102,
+    raw_check=_valid_packed_fans,
+)
+RAM_EEP_COMMON_REGISTERS = (
+    RAM_EEP_AIR_TEMPERATURE,
+    RAM_EEP_FLUE_TEMPERATURE,
+    RAM_EEP_POWER_STATE,
+    RAM_EEP_CURRENT_POWER,
+    RAM_EEP_FAN_SPEED,
+    RAM_EEP_TARGET_TEMPERATURE,
+    RAM_EEP_POWER_LEVEL,
+)
+RAM_EEP_PREFERENCE_REGISTERS = (
+    RAM_EEP_STANDBY_MODE,
+    RAM_EEP_BUZZER,
+    RAM_EEP_ENABLE_FAN,
+    RAM_EEP_FAN_REGULATION,
+)
+RAM_EEP_DIAGNOSTIC_REGISTERS = (
+    RAM_EEP_LAST_ALARM,
+    RAM_EEP_TOTAL_HOURS,
+    RAM_EEP_PARTIAL_HOURS,
+    RAM_EEP_IGNITION_COUNT,
+)
+RAM_EEP_REGISTERS = (
+    RAM_EEP_COMMON_REGISTERS
+    + RAM_EEP_PREFERENCE_REGISTERS
+    + RAM_EEP_DIAGNOSTIC_REGISTERS
+)
+# Module model and customisation code of the Bestove board, as its module
+# sends them with each register answer.
+BESTOVE_MODEL = 3
+BESTOVE_CUSTOM_CODE = "731"
+
+
+def is_bestove_board(payload: Mapping[str, object]) -> bool:
+    """Tell whether a register answer comes from a Bestove board."""
+    model = payload.get("model")
+    return (
+        type(model) is int
+        and model == BESTOVE_MODEL
+        and payload.get("ccode") == BESTOVE_CUSTOM_CODE
+    )
+
+
+RAM_EEP_MICRONOVA = Profile(
+    name="ram_eep_micronova",
+    dialect="ram_eep",
+    status=PowerState,
+    power_state=RAM_EEP_POWER_STATE,
+    target_temperature=RAM_EEP_TARGET_TEMPERATURE,
+    power_level=RAM_EEP_POWER_LEVEL,
+    state_registers=RAM_EEP_COMMON_REGISTERS + RAM_EEP_PREFERENCE_REGISTERS,
+    diagnostic_registers=RAM_EEP_DIAGNOSTIC_REGISTERS,
+    # Clearing an alarm is not established for this dialect yet (the toggle,
+    # or key=025?).
+    source="aiowinet 1.x register map",
+    verified_on="the aiowinet 1.x author's stove (model not documented)",
+    stoves=("Duepi: EVO",),
+)
+
+RAM_EEP_BESTOVE = Profile(
+    name="ram_eep_bestove",
+    dialect="ram_eep",
+    status=PowerState,
+    power_state=RAM_EEP_POWER_STATE,
+    target_temperature=RAM_EEP_TARGET_TEMPERATURE,
+    power_level=RAM_EEP_POWER_LEVEL,
+    # Category 2 only: the other categories of this board were never published.
+    state_registers=RAM_EEP_COMMON_REGISTERS + (RAM_EEP_ALARM_BITS,),
+    alarm_register=AlarmBits(RAM_EEP_ALARM_BITS, MICRONOVA_ALARM_NAMES),
+    source=(
+        "renebigot/homebridge-plugin-bestove-winet and cesar7delta/homebridge-bestove"
+        " (Apache-2.0), bestove_api.md: category 2 answer of a Bestove module"
+        " (model 3, ccode 731) with its status and alarm tables; water temperature"
+        " in RAM 3 (not read here). The plugins write the set point (EEPROM 125)"
+        " and the power (EEPROM 127) and toggle with key=022: not sent here yet"
+    ),
+    verified_on="",
+    stoves=("Bestove",),
+    matches=is_bestove_board,
+    # Read only until a Bestove owner confirms the writes through this library.
+    writable=False,
+)
+
+
+# ----------------------------------------------------------------- params map
+
+# Category 2: status, temperatures, power (read last, see READ ORDER below).
+PARAMS_AIR_TEMPERATURE = Register(
+    "air_temperature", "param", 0, fmt=float, read_only=True, scale=0.5
+)
+PARAMS_POWER_STATE = Register("power_state", "param", 2, read_only=True)
+PARAMS_ALARM_BITS = Register("alarm_bits", "param", 3, read_only=True)
+# Set point 5 to 40 degrees, in half degrees: the map of module model 1, the
+# bounds kept from it by every "params" board without its own (model 0, the
+# fallback).
+PARAMS_TARGET_TEMPERATURE = Register(
+    "target_temperature", "param", 50, fmt=float, scale=0.5, minimum=5, maximum=40
+)
+PARAMS_POWER_LEVEL = Register("power_level", "param", 51, minimum=1, maximum=5)
+
+# Category 11: preferences.
+PARAMS_STANDBY_MODE = Register("standby_mode", "param", 52, category=11, fmt=bool)
+PARAMS_BUZZER = Register("buzzer", "param", 53, category=11, fmt=bool)
+PARAMS_ROOM_FAN = Register(
+    "room_fan", "param", 55, category=11, scale=5, offset=50, minimum=50, maximum=100
+)
+
+# READ ORDER: preferences first, status last. A module seems to refresh from the
+# stove board only the categories it is asked for often; reading category 2
+# last keeps the status as fresh as possible (see WINET-API.md, stale data).
+PARAMS_MODEL1_PREFERENCE_REGISTERS = (
+    PARAMS_STANDBY_MODE,
+    PARAMS_BUZZER,
+    PARAMS_ROOM_FAN,
+)
+PARAMS_MODEL1_STATUS_REGISTERS = (
+    PARAMS_AIR_TEMPERATURE,
+    PARAMS_POWER_STATE,
+    PARAMS_ALARM_BITS,
+    PARAMS_TARGET_TEMPERATURE,
+    PARAMS_POWER_LEVEL,
+)
+PARAMS_MODEL1_REGISTERS = (
+    PARAMS_MODEL1_PREFERENCE_REGISTERS + PARAMS_MODEL1_STATUS_REGISTERS
+)
+
+PARAMS_ALARMS = AlarmBits(PARAMS_ALARM_BITS, MICRONOVA_ALARM_NAMES)
+
+
+# The only fields of the register answers of the board PARAMS_MODEL1 was
+# verified on (firmware 0.42, every category). A board is recognised only
+# when it sends these and nothing else: an answer with any other field (as
+# other firmwares and boards send: tempDiv, custom, board, stoveName...) is
+# not this board, even with ``model: 1``. A module update that adds a field
+# therefore makes the stove read only until a new version knows it.
+MODEL1_ANSWER_FIELDS = frozenset(
+    {"params", "cat", "signal", "bk", "authLevel", "model", "name"}
+)
+
+
+def is_model1_board(payload: Mapping[str, object]) -> bool:
+    """Tell whether a register answer comes from the board of PARAMS_MODEL1."""
+    return (
+        payload.get("model") == 1
+        and "bk" in payload
+        and MODEL1_ANSWER_FIELDS.issuperset(payload)
+    )
+
+
+PARAMS_MODEL1 = Profile(
+    name="params_model1",
+    dialect="params",
+    status=PowerState,
+    power_state=PARAMS_POWER_STATE,
+    target_temperature=PARAMS_TARGET_TEMPERATURE,
+    power_level=PARAMS_POWER_LEVEL,
+    state_registers=PARAMS_MODEL1_REGISTERS,
+    room_fan=PARAMS_ROOM_FAN,
+    standby_mode=PARAMS_STANDBY_MODE,
+    alarm_register=PARAMS_ALARMS,
+    # The power toggle: in alarm it clears the alarm and starts the final
+    # cleaning, as the stove's panel and the module web application do.
+    alarm_clear={"key": API_KEY_TOGGLE_POWER},
+    source="WiNET module web application, module model 1",
+    verified_on="Invicta Fontica 8, module firmware 0.42",
+    stoves=("Invicta: Fontica 8",),
+    matches=is_model1_board,
+)
+
+# Customisation code of the module's default tables (firmware 0.79); the
+# module web application switches tables for about a hundred other codes.
+MODEL0_DEFAULT_CUSTOM_CODE = 65535
+
+# Module model 0 (firmware 0.79, default customisation code): the module sends
+# its scales with every answer, so these are only the scales it sent so far.
+PARAMS_FLUE_TEMPERATURE = Register(
+    "flue_temperature", "param", 4, read_only=True, offset=30
+)
+PARAMS_MODEL0_TARGET_TEMPERATURE = dataclasses.replace(
+    PARAMS_TARGET_TEMPERATURE, scale=1.0
+)
+
+
+def is_model0_default_board(payload: Mapping[str, object]) -> bool:
+    """Tell whether a register answer comes from the board of PARAMS_MODEL0."""
+    return (
+        payload.get("model") == 0
+        and payload.get("custom") == MODEL0_DEFAULT_CUSTOM_CODE
+        and "setTempDiv" in payload
+    )
+
+
+PARAMS_MODEL0 = Profile(
+    name="params_model0",
+    dialect="params",
+    status=PowerState,
+    power_state=PARAMS_POWER_STATE,
+    target_temperature=PARAMS_MODEL0_TARGET_TEMPERATURE,
+    power_level=PARAMS_POWER_LEVEL,
+    # Category 2 only: what other categories hold on this board is not known.
+    state_registers=(
+        PARAMS_AIR_TEMPERATURE,
+        PARAMS_POWER_STATE,
+        PARAMS_ALARM_BITS,
+        PARAMS_FLUE_TEMPERATURE,
+        PARAMS_MODEL0_TARGET_TEMPERATURE,
+        PARAMS_POWER_LEVEL,
+    ),
+    alarm_register=PARAMS_ALARMS,
+    # How to clear an alarm on this board has not been seen yet.
+    source=(
+        "notarobot63/thermorossi-ha (MIT), issue 4: capture of a firmware 0.79"
+        " module, model 0, customisation code 65535 (lighting, set point and"
+        " power writes read back, toggle); Th3ABombs/winet-ha-integration (MIT):"
+        " flue temperature, raw + 30 C"
+    ),
+    # Seen on the stoves of other projects, not through this library yet.
+    verified_on="",
+    stoves=("Thermorossi",),
+    matches=is_model0_default_board,
+)
+
+
+# Module model 5 ("AIR" in ``stoveName``) with firmware 0.17: answers without
+# ``bk`` and without scales, the set point in whole degrees (key=019 has no
+# divisor either), the room in half degrees. Seen by notarobot63/thermorossi-ha
+# (MIT, issues 1, 5 and 8, Stufe a Pellet Italia stove) and
+# WieserJulian/WINET-Stove (MIT), with the same register list. Neither
+# project publishes the set point range of this board: the stricter minimum
+# of the other Micronova maps (7, ram_eep) is kept until an owner reports the
+# range of the stove's panel.
+PARAMS_MODEL5_TARGET_TEMPERATURE = Register(
+    "target_temperature", "param", 50, fmt=float, minimum=7, maximum=40
+)
+
+
+def is_model5_air_board(payload: Mapping[str, object]) -> bool:
+    """Tell whether a category 2 answer comes from the board of PARAMS_MODEL5_AIR."""
+    return (
+        payload.get("model") == 5
+        and payload.get("stoveName") == "AIR"
+        and "bk" not in payload
+        and "setTempDiv" not in payload
+        and params_register_ids(payload) == frozenset({0, 2, 3, 50, 51, 199})
+    )
+
+
+PARAMS_MODEL5_AIR = Profile(
+    name="params_model5_air",
+    dialect="params",
+    status=PowerState,
+    power_state=PARAMS_POWER_STATE,
+    target_temperature=PARAMS_MODEL5_TARGET_TEMPERATURE,
+    power_level=PARAMS_POWER_LEVEL,
+    state_registers=(
+        PARAMS_AIR_TEMPERATURE,
+        PARAMS_POWER_STATE,
+        PARAMS_ALARM_BITS,
+        PARAMS_MODEL5_TARGET_TEMPERATURE,
+        PARAMS_POWER_LEVEL,
+    ),
+    alarm_register=PARAMS_ALARMS,
+    source=(
+        "notarobot63/thermorossi-ha (MIT): diagnostics in issues 1 and 5 (set"
+        " point written from Home Assistant, shown halved before its fix, then"
+        " right); WieserJulian/WINET-Stove (MIT): README answer and register map"
+    ),
+    verified_on="",
+    stoves=("Stufe a Pellet Italia",),
+    matches=is_model5_air_board,
+)

@@ -17,7 +17,7 @@ from aiowinet import (
     PowerState,
     StoveAlarm,
 )
-from aiowinet.dialects import params as p
+from aiowinet.profiles import micronova as p
 
 
 async def test_profile_is_chosen_with_the_dialect(stove_server, params_server):
@@ -178,12 +178,17 @@ def test_profile_errors():
 async def test_caller_provided_profile(params_server):
     # A stove whose board keeps the set point in register 242, in whole degrees,
     # and has no room fan: tried without a new library version.
-    target = dataclasses.replace(p.TARGET_TEMPERATURE, reg_id=242, scale=1.0)
+    target = dataclasses.replace(p.PARAMS_TARGET_TEMPERATURE, reg_id=242, scale=1.0)
     custom = dataclasses.replace(
         PROFILES["params_model1"],
         name="my_board",
         target_temperature=target,
-        state_registers=(p.ROOM_TEMPERATURE, p.POWER_STATE, target, p.POWER_LEVEL),
+        state_registers=(
+            p.PARAMS_AIR_TEMPERATURE,
+            p.PARAMS_POWER_STATE,
+            target,
+            p.PARAMS_POWER_LEVEL,
+        ),
         room_fan=None,
         alarm_register=None,
         verified_on="",
@@ -251,16 +256,29 @@ _MODEL1 = PROFILES["params_model1"]
     [
         # G1: the params dialect reads the room temperature of every state.
         (
-            {"state_registers": (p.POWER_STATE, p.TARGET_TEMPERATURE, p.POWER_LEVEL)},
+            {
+                "state_registers": (
+                    p.PARAMS_POWER_STATE,
+                    p.PARAMS_TARGET_TEMPERATURE,
+                    p.PARAMS_POWER_LEVEL,
+                )
+            },
             "reads air_temperature",
         ),
-        ({"state_registers": (p.ROOM_TEMPERATURE, p.POWER_STATE)}, "power_level"),
         (
-            {"state_registers": p.PREFERENCE_REGISTERS},
+            {"state_registers": (p.PARAMS_AIR_TEMPERATURE, p.PARAMS_POWER_STATE)},
+            "power_level",
+        ),
+        (
+            {"state_registers": p.PARAMS_MODEL1_PREFERENCE_REGISTERS},
             r"power_state \(power_state\) is not in state_registers",
         ),
         (
-            {"state_registers": tuple(r for r in p.REGISTERS if r is not p.ALARM_BITS)},
+            {
+                "state_registers": tuple(
+                    r for r in p.PARAMS_MODEL1_REGISTERS if r is not p.PARAMS_ALARM_BITS
+                )
+            },
             "alarm_register",
         ),
         ({"alarm_clear": CLEAR_BY_POWER_OFF}, "needs an absolute power command"),
@@ -268,7 +286,7 @@ _MODEL1 = PROFILES["params_model1"]
             {"power": None, "alarm_clear": CLEAR_BY_POWER_OFF},
             "needs an absolute power command",
         ),
-        ({"alarm_register": AlarmBits(p.ALARM_BITS, ())}, "use AlarmCodes"),
+        ({"alarm_register": AlarmBits(p.PARAMS_ALARM_BITS, ())}, "use AlarmCodes"),
     ],
 )
 def test_incoherent_profile_is_refused(changes, problem):
@@ -290,7 +308,7 @@ def test_ram_eep_profile_needs_what_its_dialect_reads():
 
 def test_alarm_codes_and_bits_are_exclusive():
     """One alarm register: bits with names, or numbers with a table."""
-    codes = AlarmCodes(p.ALARM_BITS, {7: StoveAlarm.OPEN_PELLET_COMPARTMENT})
+    codes = AlarmCodes(p.PARAMS_ALARM_BITS, {7: StoveAlarm.OPEN_PELLET_COMPARTMENT})
     status = PowerState.ALARM
     profile = dataclasses.replace(_MODEL1, alarm_register=codes)
     assert profile.decode_alarms(status, 7) == {StoveAlarm.OPEN_PELLET_COMPARTMENT}

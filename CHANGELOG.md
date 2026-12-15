@@ -63,6 +63,20 @@ All notable changes to this project are documented here. The format follows
     custom `params` profile without a room temperature used to fail with a
     `KeyError` when the state was read); clearing by power off needs an
     absolute command; alarm bits need names.
+- **Breaking:** profiles, status tables, registers and board signatures moved
+  to `aiowinet.profiles`, one module per family of boards (`micronova`:
+  the Micronova status table and alarms, the `ram_eep` maps and the `params`
+  maps of module models 1, 0 and 5; `ravelli`; `thermorossi`; `generic`, the
+  read-only fallback); `aiowinet.dialects` keeps the answer formats only.
+  `PowerState`, `ALARM_STATES` and `TOGGLE_BLOCKED_STATES` moved from
+  `aiowinet.models` to `aiowinet.profiles.micronova` (still importable from
+  `aiowinet`). Register constants are named after their family and their
+  `Register.name` (`PARAMS_AIR_TEMPERATURE`, was `dialects.params.ROOM_TEMPERATURE`;
+  `RAM_EEP_*`, `RAVELLI_*`, `THERMOROSSI_*`); dialect objects are
+  `RAM_EEP_DIALECT`, `PARAMS_DIALECT` and `REGISTERS_DIALECT` (were
+  `RAM_EEP`, `PARAMS`, `REGISTERS`). `aiowinet.registers` keeps its 1.x
+  names. Register names, profile names and set point bounds are unchanged;
+  each bound now cites its source.
 
 ### Added
 

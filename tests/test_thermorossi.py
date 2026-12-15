@@ -12,7 +12,7 @@ from aiowinet import (
     PowerState,
     StoveAlarm,
 )
-from aiowinet.dialects import THERMOROSSI, ThermorossiStatus
+from aiowinet.profiles import THERMOROSSI, ThermorossiStatus
 
 
 async def test_state(registers_server):

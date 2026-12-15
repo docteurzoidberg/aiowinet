@@ -117,7 +117,9 @@ lose it), then raises `PelletStoveConnectionError`. It takes the host given to
 A dialect is the shape of the module's answers; a **profile** says what the
 registers mean for one kind of stove board: which register holds what, at
 which scale, which status table and which alarms apply. Profiles are data
-(`Profile`), listed by name in `PROFILES`. The client recognises the dialect
+(`Profile`), listed by name in `PROFILES` and defined by family of boards in
+`aiowinet.profiles` (`micronova`, `ravelli`, `thermorossi`, and the
+`generic` fallback). The client recognises the dialect
 and chooses the profile on its first read; `stove.profile` tells which one.
 
 A profile is chosen only when the whole answer looks like the board it was

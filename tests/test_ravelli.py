@@ -13,8 +13,8 @@ from aiowinet import (
     PowerResult,
     StoveAlarm,
 )
-from aiowinet.dialects.params import (
-    STANDBY_MODE,
+from aiowinet.profiles.micronova import PARAMS_STANDBY_MODE
+from aiowinet.profiles.ravelli import (
     RavelliKtrAirStatus,
     RavelliKtrBldcStatus,
     RavelliKtrHydroStatus,
@@ -159,7 +159,7 @@ async def test_profile_is_chosen_from_category_2():
     async with FakeRavelliStove("ktr_air") as fake, PelletStove(fake.host) as stove:
         # A first read of another category leaves the choice open.
         with pytest.raises(PelletStoveResponseError, match="standby_mode"):
-            await stove.async_read(STANDBY_MODE)
+            await stove.async_read(PARAMS_STANDBY_MODE)
         assert stove.profile is None
         await stove.async_get_state()
         assert stove.profile is not None

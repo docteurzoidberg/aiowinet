@@ -11,7 +11,7 @@ from aiowinet import (
     PowerState,
     StoveAlarm,
 )
-from aiowinet.dialects import params as p
+from aiowinet.profiles import micronova as p
 
 
 async def test_state(params_server):
@@ -84,14 +84,14 @@ async def test_wrong_category_is_rejected(params_server):
     params_server.body = '{"params": [[52, 1]], "cat": 11}'
     async with PelletStove(params_server.host, dialect="params") as stove:
         with pytest.raises(PelletStoveResponseError, match="category 2"):
-            await stove.async_read(p.POWER_STATE)
+            await stove.async_read(p.PARAMS_POWER_STATE)
 
 
 async def test_missing_status_register_is_rejected(params_server):
     params_server.body = '{"params": [[0, 39]], "cat": 2}'
     async with PelletStove(params_server.host) as stove:
         with pytest.raises(PelletStoveResponseError, match="power_state"):
-            await stove.async_read(p.POWER_STATE)
+            await stove.async_read(p.PARAMS_POWER_STATE)
 
 
 @pytest.mark.parametrize("body", ['{"params": [[0]]}', '{"params": [[0, "x"]]}'])
@@ -99,7 +99,7 @@ async def test_bad_rows_are_rejected(params_server, body):
     params_server.body = body
     async with PelletStove(params_server.host, dialect="params") as stove:
         with pytest.raises(PelletStoveResponseError):
-            await stove.async_read(p.POWER_STATE)
+            await stove.async_read(p.PARAMS_POWER_STATE)
 
 
 async def test_set_target_temperature_in_half_degrees(params_server):
@@ -194,7 +194,12 @@ async def test_ram_eep_target_temperature_stays_in_whole_degrees(stove_server):
 
 async def test_read_many_reads_each_category_once(params_server) -> None:
     """Registers of the same category share one request, in first-seen order."""
-    regs = (p.ROOM_TEMPERATURE, p.STANDBY_MODE, p.TARGET_TEMPERATURE, p.BUZZER)
+    regs = (
+        p.PARAMS_AIR_TEMPERATURE,
+        p.PARAMS_STANDBY_MODE,
+        p.PARAMS_TARGET_TEMPERATURE,
+        p.PARAMS_BUZZER,
+    )
     async with PelletStove(params_server.host, dialect="params") as stove:
         values = await stove.async_read_many(regs)
     assert values == {
@@ -210,4 +215,4 @@ async def test_read_many_rejects_an_incomplete_answer(params_server) -> None:
     params_server.frames[11] = [row for row in params_server.frames[11] if row[0] != 53]
     async with PelletStove(params_server.host, dialect="params") as stove:
         with pytest.raises(PelletStoveResponseError, match="buzzer"):
-            await stove.async_read_many((p.ROOM_TEMPERATURE, p.BUZZER))
+            await stove.async_read_many((p.PARAMS_AIR_TEMPERATURE, p.PARAMS_BUZZER))

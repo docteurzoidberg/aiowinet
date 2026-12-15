@@ -68,50 +68,10 @@ class StoveStatus(IntEnum):
         return f"unknown_{self.value}" if entry is None else entry[0]
 
 
-class PowerState(StoveStatus):
-    """The Micronova status table, used by the Micronova boards' profiles.
-
-    That is ``ram_eep_micronova`` and the "params" profiles of Micronova boards
-    (``params_model1``, ``params_model0``...); other boards have their own
-    table (``ThermorossiStatus``, the Ravelli tables).
-    """
-
-    OFF = 0
-    AWAITING_FLAME_1 = 1
-    AWAITING_FLAME_2 = 2
-    LIGHTING = 3
-    RUNNING = 4
-    ASHPAN_CLEANING = 5
-    FINAL_CLEANING = 6
-    STANDBY = 7
-    ALARM = 8
-    ALARM_MEMORY = 9
-
-    @classmethod
-    def describe(cls, code: int) -> tuple[str, Activity] | None:
-        return _MICRONOVA_STATUSES.get(code)
-
-
-_MICRONOVA_STATUSES: dict[int, tuple[str, Activity]] = {
-    0: ("off", Activity.OFF),
-    1: ("awaiting_flame", Activity.STARTING),
-    2: ("awaiting_flame", Activity.STARTING),
-    3: ("lighting", Activity.STARTING),
-    4: ("on", Activity.ON),
-    5: ("on", Activity.ON),
-    6: ("final_cleaning", Activity.SHUTTING_DOWN),
-    7: ("standby", Activity.STANDBY),
-    8: ("alarm", Activity.ALARM),
-    9: ("alarm_memory", Activity.ALARM),
-}
-ALARM_STATES = frozenset(state for state in PowerState if state.is_alarm)
 # Activities in which the power toggle is never sent (``PowerToggle``): the
 # effect of a toggle there is undocumented or unsafe.
 BLOCKED_ACTIVITIES = frozenset(
     {Activity.SHUTTING_DOWN, Activity.STANDBY, Activity.ALARM, Activity.UNKNOWN}
-)
-TOGGLE_BLOCKED_STATES = frozenset(
-    state for state in PowerState if state.activity in BLOCKED_ACTIVITIES
 )
 
 

@@ -14,7 +14,7 @@ from aiowinet import (
     PowerResult,
     PowerState,
 )
-from aiowinet.dialects.params import is_model0_default_board
+from aiowinet.profiles.micronova import is_model0_default_board
 from aiowinet.testing import PARAMS_079_FIELDS, FakeParams079Stove
 
 

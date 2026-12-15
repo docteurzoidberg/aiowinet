@@ -29,19 +29,17 @@ from .exceptions import (
     PelletStoveValueError,
 )
 from .models import (
-    ALARM_STATES,
     BLOCKED_ACTIVITIES,
-    TOGGLE_BLOCKED_STATES,
     Activity,
     FanRegulation,
     ModuleInfo,
     PowerCommandOutcome,
     PowerResult,
-    PowerState,
     StoveAlarm,
     StoveState,
     StoveStatus,
 )
+from .profiles import ALARM_STATES, TOGGLE_BLOCKED_STATES, PowerState
 from .registers import Register
 
 __all__ = [

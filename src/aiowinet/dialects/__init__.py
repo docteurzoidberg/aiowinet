@@ -1,16 +1,20 @@
-"""Answer formats ("dialects") spoken by WiNET-style stove modules."""
+"""Answer formats ("dialects") spoken by WiNET-style stove modules.
+
+A dialect turns answers into register values and registers into requests;
+what the registers mean belongs to the profiles (``aiowinet.profiles``).
+"""
 
 from .._profile import Profile
 from .base import Dialect, RegisterKey
-from .params import PARAMS, ParamsDialect
-from .ram_eep import RAM_EEP, RamEepDialect
-from .registers import REGISTERS, THERMOROSSI, RegistersDialect, ThermorossiStatus
+from .params import PARAMS_DIALECT, ParamsDialect
+from .ram_eep import RAM_EEP_DIALECT, RamEepDialect
+from .registers import REGISTERS_DIALECT, RegistersDialect
 
 # Dialects this version can read, by name.
 DIALECTS: dict[str, Dialect] = {
-    RAM_EEP.name: RAM_EEP,
-    PARAMS.name: PARAMS,
-    REGISTERS.name: REGISTERS,
+    RAM_EEP_DIALECT.name: RAM_EEP_DIALECT,
+    PARAMS_DIALECT.name: PARAMS_DIALECT,
+    REGISTERS_DIALECT.name: REGISTERS_DIALECT,
 }
 # Profiles known for the implemented dialects, by name.
 PROFILES: dict[str, Profile] = {
@@ -21,15 +25,13 @@ PROFILES: dict[str, Profile] = {
 
 __all__ = [
     "DIALECTS",
-    "PARAMS",
+    "PARAMS_DIALECT",
     "PROFILES",
-    "RAM_EEP",
-    "REGISTERS",
+    "RAM_EEP_DIALECT",
+    "REGISTERS_DIALECT",
     "Dialect",
     "ParamsDialect",
     "RamEepDialect",
-    "RegistersDialect",
-    "THERMOROSSI",
-    "ThermorossiStatus",
     "RegisterKey",
+    "RegistersDialect",
 ]
