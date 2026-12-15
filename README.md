@@ -215,7 +215,10 @@ helps too.
 The summary at the top of the report, also printed when the command ends,
 names the dialect and the profile the library would read the stove with:
 `params_generic`, with `profile_writable` false, means the board is not
-recognised yet and would only be read.
+recognised yet and would only be read. `candidates` lists the stoves seen
+answering the same way (`Profile.stoves`): your stove is likely one of them,
+or a close relative, but only `profile_verified` means the library was tried
+on a real stove.
 
 ## Errors
 

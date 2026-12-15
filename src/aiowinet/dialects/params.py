@@ -120,6 +120,7 @@ PARAMS_MODEL1 = Profile(
     alarm_clear_request={"key": API_KEY_TOGGLE_POWER},
     source="WiNET module web application, module model 1",
     verified_on="Invicta Fontica 8, module firmware 0.42",
+    stoves=("Invicta: Fontica 8",),
     matches=is_model1_board,
 )
 
@@ -170,6 +171,7 @@ PARAMS_MODEL0 = Profile(
     ),
     # Seen on the stoves of other projects, not through this library yet.
     verified_on="",
+    stoves=("Thermorossi",),
     matches=is_model0_default_board,
 )
 
@@ -337,6 +339,7 @@ PARAMS_RAVELLI_AIR_RDS = Profile(
     power_toggle_request=None,
     source=f"{_RAVELLI_SOURCE}; capture tests/fixtures/air_rds.json",
     verified_on="",
+    stoves=("Ravelli: AIR-RDS board",),
     matches=ravelli_board(7, frozenset({0, 2, 3, 4, 5, 37, 50, 51})),
 )
 
@@ -363,6 +366,7 @@ PARAMS_RAVELLI_KTR_AIR = Profile(
     power_toggle_request=None,
     source=f"{_RAVELLI_SOURCE}; capture in its issue 9 (Ravelli Olympia)",
     verified_on="",
+    stoves=("Ravelli: Olympia",),
     matches=ravelli_board(5, _KTR_REGISTERS),
 )
 
@@ -386,6 +390,7 @@ PARAMS_RAVELLI_KTR_AIR_BLDC = Profile(
         " and 9); grevaillot/dev.ppp0.poele (WTFPL), SPEC.md"
     ),
     verified_on="",
+    stoves=("Ravelli: Flexi 7", "Ravelli: Flexi 9"),
     matches=ravelli_board(8, _KTR_REGISTERS),
 )
 
@@ -439,6 +444,7 @@ PARAMS_MODEL5_AIR = Profile(
         " right); WieserJulian/WINET-Stove (MIT): README answer and register map"
     ),
     verified_on="",
+    stoves=("Stufe a Pellet Italia",),
     matches=is_model5_air_board,
 )
 

@@ -91,6 +91,7 @@ RAM_EEP_MICRONOVA = Profile(
     alarm_clear_request=None,
     source="aiowinet 1.x register map",
     verified_on="the aiowinet 1.x author's stove (model not documented)",
+    stoves=("Duepi: EVO", "Bestove"),
 )
 
 

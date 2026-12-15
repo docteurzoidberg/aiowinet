@@ -175,6 +175,7 @@ THERMOROSSI = Profile(
     # alarm bits, a pellet reserve other than 0, fan level 6.
     source="notarobot63/thermorossi-ha (MIT), const.py",
     verified_on="",
+    stoves=("Thermorossi: Idra 21 Hydro", "Thermorossi: Slimquadro 9 Evo"),
 )
 
 

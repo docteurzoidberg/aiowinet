@@ -209,3 +209,11 @@ async def test_ashpan_cleaning_confirms_a_start(params_server):
         params_server.power_state = PowerState.ASHPAN_CLEANING
         await stove.async_get_state()
         assert stove.pending_power is None
+
+
+def test_every_known_profile_but_the_generic_one_names_stoves():
+    from aiowinet.dialects import PROFILES
+
+    for name, profile in PROFILES.items():
+        assert bool(profile.stoves) == (name != "params_generic"), name
+        assert all(stove and stove == stove.strip() for stove in profile.stoves)

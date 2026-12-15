@@ -252,6 +252,8 @@ def _profile_summary(dialect: Dialect, detection: Mapping[str, Any]) -> dict[str
         # False for a board that is not recognised: the client only reads it.
         "profile_writable": profile.writable,
         "profile_verified": not profile.experimental,
+        # Stoves seen answering this way: candidates, not a promise.
+        "candidates": list(profile.stoves),
     }
 
 

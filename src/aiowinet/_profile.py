@@ -73,6 +73,11 @@ class Profile:
     # Where the map comes from, and on which hardware it was verified, if any.
     source: str = ""
     verified_on: str = ""
+    # Stoves seen answering the way this profile reads, as "Brand: Model" (the
+    # brand alone when the model was not reported): candidates for a module
+    # read with this profile, not a promise. ``verified_on`` names the one
+    # confirmed through this library, if any.
+    stoves: tuple[str, ...] = ()
     # Recognises the board from a register answer (the first one read), when
     # its dialect has several profiles. None: any answer of the dialect.
     matches: Callable[[Mapping[str, object]], bool] | None = field(

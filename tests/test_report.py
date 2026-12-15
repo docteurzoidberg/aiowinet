@@ -85,6 +85,7 @@ async def test_report_of_a_firmware_042_module():
     assert summary["profile"] == "params_model1"
     assert summary["profile_writable"] is True
     assert summary["profile_verified"] is True
+    assert summary["candidates"] == ["Invicta: Fontica 8"]
     assert summary["settings_served"] is False
     assert summary["api_global_served"] is False
     assert summary["categories"]["2"] == "7 values"
@@ -109,6 +110,7 @@ async def test_report_of_a_firmware_079_module():
     assert summary["profile"] == "params_model0"
     assert summary["profile_writable"] is True
     assert summary["profile_verified"] is False
+    assert summary["candidates"] == ["Thermorossi"]
     assert summary["settings_served"] is True
     assert summary["api_global_served"] is True
     assert summary["categories"] == {"2": "16 values", "11": "0 values"}
@@ -125,6 +127,7 @@ async def test_an_unknown_board_gets_the_read_only_profile():
     assert summary["profile"] == "params_generic"
     assert summary["profile_writable"] is False
     assert summary["profile_verified"] is False
+    assert summary["candidates"] == []
 
 
 async def test_no_profile_without_category_2():

@@ -60,7 +60,10 @@ All notable changes to this project are documented here. The format follows
 - The module report names the profile the client would read the stove with
   (`profile`, chosen from category 2), whether it may write to the board
   (`profile_writable`: false for a board that is not recognised) and whether
-  a real stove confirmed its map (`profile_verified`).
+  a real stove confirmed its map (`profile_verified`), with the stoves seen
+  answering that way (`candidates`).
+- `Profile.stoves`: the stoves seen answering the way a profile reads, as
+  "Brand: Model" (the brand alone when the model was not reported).
 
 ## [0.3.0] - 2026-12-14
 
