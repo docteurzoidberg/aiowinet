@@ -94,6 +94,12 @@ All notable changes to this project are documented here. The format follows
   (`aiowinet.listing.integration`).
 - `aiowinet.testing.FAKE_MODULES`: the fake module of each profile, and
   whether its register answers are a published real answer or synthetic.
+- `python -m aiowinet profiles --markdown`: the profile tables of the README
+  (which profile for which stove, integration state, what each profile reads
+  and writes). The README tables are now generated between two markers
+  (`python scripts/update_readme.py`), and a test fails when they are out of
+  date; the per-profile details that were in the hand-written tables are kept
+  as notes below them.
 
 ## [0.3.0] - 2026-12-14
 

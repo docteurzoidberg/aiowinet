@@ -11,7 +11,7 @@ _COMMANDS: dict[str, Callable[[Sequence[str] | None], int]] = {
 }
 _USAGE = (
     "usage: python -m aiowinet report HOST [-o FILE] [--categories 0-12]\n"
-    "       python -m aiowinet profiles [--json]"
+    "       python -m aiowinet profiles [--json | --markdown]"
 )
 
 
