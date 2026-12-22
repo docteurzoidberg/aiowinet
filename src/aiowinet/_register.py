@@ -44,6 +44,8 @@ class Register:
     # Raw values that mean "no value": no probe, or a board that did not
     # answer its module. They are read as None.
     absent: frozenset[int] = frozenset()
+    # A raw 0 is the value 0 (something stopped), whatever the offset.
+    zero_is_zero: bool = False
     # What the stove is doing when this register keeps a stale value: the
     # state then gives 0.
     zero_in: frozenset[Activity] = frozenset()
@@ -54,8 +56,12 @@ def decode(reg: Register, raw: int) -> Value:
         raw &= reg.mask
     if reg.fmt is bool:
         return bool(raw)
+    if raw == 0 and reg.zero_is_zero:
+        return reg.fmt(0)
     value = raw * reg.scale + reg.offset
-    return round(float(value), 1) if reg.fmt is float else int(value)
+    # Two decimals: the finest scale is a quarter of a degree, and a value read
+    # must be one that can be written back.
+    return round(float(value), 2) if reg.fmt is float else int(value)
 
 
 def encode(reg: Register, value: Value) -> int:
@@ -70,9 +76,10 @@ def encode(reg: Register, value: Value) -> int:
     if reg.fmt is bool and value not in (0, 1):
         raise PelletStoveValueError(f"{reg.name} requires a boolean")
     raw = (value - reg.offset) / reg.scale
-    if not raw.is_integer() or not 0 <= raw <= reg.raw_max:
+    result = round(raw)
+    # A module may send a scale such as 0.1, which floats do not hold exactly.
+    if abs(raw - result) > 1e-6 or not 0 <= result <= reg.raw_max:
         raise PelletStoveValueError(f"Value cannot be encoded for {reg.name}")
-    result = int(raw)
     if reg.raw_check is not None and not reg.raw_check(result):
         raise PelletStoveValueError(f"Invalid packed value for {reg.name}")
     return result

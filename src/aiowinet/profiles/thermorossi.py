@@ -62,7 +62,9 @@ _THERMOROSSI_STATUSES: dict[int, tuple[str, Activity]] = {
     # Waiting for the next scheduled time.
     7: ("wait_time", Activity.STANDBY),
     8: ("stop", Activity.ALARM),
-    # Meaning not established: the client sends no power command in it.
+    # "Summer shutdown" (WINET_API.md of thermorossi-ha), never seen: whether the
+    # stove may be lit from it is not known, so it stays unknown and the client
+    # sends no power command in it.
     9: ("sunout", Activity.UNKNOWN),
 }
 

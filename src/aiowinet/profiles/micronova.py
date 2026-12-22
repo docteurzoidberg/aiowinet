@@ -192,8 +192,8 @@ RAM_EEP_MICRONOVA = Profile(
     fan_regulation=RAM_EEP_FAN_REGULATION,
     # Clearing an alarm is not established for this dialect yet (the toggle,
     # or key=025?).
-    source="aiowinet 1.x register map",
-    verified_on="the aiowinet 1.x author's stove (model not documented)",
+    source="aiopelletstove 1.x (Voluzi, MIT) register map",
+    verified_on="the aiopelletstove 1.x author's stove (model not documented)",
     stoves=("Duepi: EVO",),
 )
 
@@ -347,6 +347,10 @@ MODEL0_DEFAULT_CUSTOM_CODE = 65535
 
 # Module model 0 (firmware 0.79, default customisation code): the module sends
 # its scales with every answer, so these are only the scales it sent so far.
+# Flue temperature: read so by Th3ABombs/winet-ha-integration. The page of the
+# module shows this register as the flue temperature (raw + 30 C) for other
+# customisation codes, but does not show it for 65535, the code of this board
+# (WINET_API.md of thermorossi-ha, "Unresolved"): not compared with a display yet.
 PARAMS_FLUE_TEMPERATURE = Register(
     "flue_temperature", "param", 4, read_only=True, offset=30
 )

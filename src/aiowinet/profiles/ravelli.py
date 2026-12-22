@@ -176,7 +176,7 @@ RAVELLI_KTR_AIR_TEMPERATURE = Register(
     "air_temperature", "param", 6, fmt=float, read_only=True, absent=PARAMS_NO_ANSWER
 )
 # Extractor speed of the AIR-RDS board, compared four times with its display. A
-# stopped extractor reads 0, which would decode to the offset alone.
+# stopped extractor reads 0, in any status ("0 when stopped" in its models.py).
 RAVELLI_FAN_SPEED = Register(
     "fan_speed",
     "param",
@@ -184,7 +184,7 @@ RAVELLI_FAN_SPEED = Register(
     read_only=True,
     scale=10,
     offset=250,
-    zero_in=frozenset({Activity.OFF}),
+    zero_is_zero=True,
 )
 # Absolute on and off, confirmed on every Ravelli board above. The stove is
 # lit from off only, as the projects that verified them do: not from final

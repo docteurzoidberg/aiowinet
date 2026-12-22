@@ -194,7 +194,9 @@ def test_only_the_invicta_and_micronova_maps_are_verified():
     }
     assert verified == {
         "params_model1": "Invicta Fontica 8, module firmware 0.42",
-        "ram_eep_micronova": "the aiowinet 1.x author's stove (model not documented)",
+        "ram_eep_micronova": (
+            "the aiopelletstove 1.x author's stove (model not documented)"
+        ),
     }
 
 

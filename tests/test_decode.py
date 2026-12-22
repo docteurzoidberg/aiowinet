@@ -1,12 +1,15 @@
+import dataclasses
 from dataclasses import replace
 
 import pytest
 
-from aiowinet import PelletStoveReadOnlyError, PelletStoveValueError
+from aiowinet import PROFILES, PelletStoveReadOnlyError, PelletStoveValueError
 from aiowinet._fans import pack_fans, unpack_fans
+from aiowinet._profile import _SETTINGS
 from aiowinet._register import Register, decode, encode
 from aiowinet.models import FanRegulation
 from aiowinet.profiles import micronova as m
+from aiowinet.profiles.thermorossi import THERMOROSSI_TARGET_TEMPERATURE
 
 
 @pytest.mark.parametrize(
@@ -69,3 +72,41 @@ def test_raw_value_is_limited_per_register():
     assert encode(word, 0x5A00) == 0x5A00
     with pytest.raises(PelletStoveValueError, match="cannot be encoded"):
         encode(word, 0x10000)
+
+
+def _writable_registers():
+    for profile in PROFILES.values():
+        for reg in {getattr(profile, name) for name in _SETTINGS}:
+            if reg is not None and not reg.read_only:
+                yield pytest.param(reg, id=f"{profile.name}-{reg.name}")
+
+
+@pytest.mark.parametrize("reg", _writable_registers())
+def test_every_value_read_can_be_written_back(reg):
+    checked = 0
+    for raw in range(reg.raw_max + 1):
+        value = decode(reg, raw)
+        if reg.fmt is bool and raw > 1:
+            continue
+        if reg.minimum is not None and value < reg.minimum:
+            continue
+        if reg.maximum is not None and value > reg.maximum:
+            continue
+        assert encode(reg, value) == raw
+        checked += 1
+    assert checked > 1
+
+
+@pytest.mark.parametrize("scale", [0.1, 0.2, 0.25, 0.5, 1])
+def test_scales_a_module_may_send_go_both_ways(scale):
+    reg = dataclasses.replace(m.PARAMS_TARGET_TEMPERATURE, scale=scale, minimum=0)
+    for raw in range(int(40 / scale) + 1):
+        if raw <= reg.raw_max:
+            assert encode(reg, decode(reg, raw)) == raw
+    with pytest.raises(PelletStoveValueError, match="cannot be encoded"):
+        encode(reg, 20 + scale / 3)
+
+
+def test_quarter_degrees():
+    assert decode(THERMOROSSI_TARGET_TEMPERATURE, 153) == 20.25
+    assert encode(THERMOROSSI_TARGET_TEMPERATURE, 20.25) == 153

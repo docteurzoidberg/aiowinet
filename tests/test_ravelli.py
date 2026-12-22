@@ -54,6 +54,10 @@ async def test_air_rds_extractor_speed():
         fake.power_state = RavelliRdsStatus.WORKING
         fake.set_register(5, 253)
         state = await stove.async_get_state()
+        # Stopped while lighting: not the 250 rpm of the offset.
+        fake.power_state = RavelliRdsStatus.IGNITION
+        fake.set_register(5, 0)
+        assert (await stove.async_get_state()).fan_speed == 0
     assert state.fan_speed == 2780  # as on the display of the stove
     assert state.power_state.label == "working"
 
