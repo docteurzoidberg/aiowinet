@@ -17,8 +17,8 @@ from .._profile import Profile
 from .._register import Register
 from ..const import API_KEY_SET_REGISTER
 from ..exceptions import PelletStoveResponseError
-from ..profiles import REGISTERS_PROFILES, THERMOROSSI
-from .base import RegisterKey
+from ..profiles import REGISTERS_GENERIC, REGISTERS_PROFILES
+from .base import RegisterKey, recognise
 
 
 class RegistersDialect:
@@ -26,12 +26,15 @@ class RegistersDialect:
 
     name = "registers"
     profiles: tuple[Profile, ...] = REGISTERS_PROFILES
+    fallback: Profile = REGISTERS_GENERIC
+    # Category 2 is the weekly schedule, the same on every board.
+    detection_category = 1
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("registers"), list)
 
     def select_profile(self, payload: Mapping[str, object]) -> Profile:
-        return THERMOROSSI
+        return recognise(self, payload)
 
     def parse_registers(
         self, payload: Mapping[str, object], category: int

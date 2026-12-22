@@ -70,8 +70,15 @@ def test_entry_point_dispatch(monkeypatch, capsys, argv, code):
 # (r read, w write, - absent) and the forms of on/off, alarms and alarm
 # clearing. A change here changes what the census sheet of the project says.
 _FROZEN = {
-    "ram_eep_micronova": (
+    "ram_eep_generic": (
         "fallback",
+        True,
+        None,
+        "rrrr-r--rrr",
+        (None, "last_alarm", None),
+    ),
+    "ram_eep_micronova": (
+        "by_name",
         False,
         ("FakeRamEepStove", [], "synthetic"),
         "rrwwwr--wrr",
@@ -134,8 +141,9 @@ _FROZEN = {
         ("absolute", "numbers", None),
     ),
     "params_generic": ("fallback", True, None, "rrrr-------", (None, None, None)),
+    "registers_generic": ("fallback", True, None, "rrrr-------", (None, None, None)),
     "thermorossi": (
-        "only_profile",
+        "signature",
         False,
         ("FakeRegistersStove", [], "synthetic"),
         "rrwwwrw-w--",
@@ -194,12 +202,27 @@ def test_only_the_invicta_and_micronova_maps_are_verified():
 def test_each_fake_module_is_read_with_its_profile(name):
     profile = PROFILES[name]
     fake = FAKE_MODULES[name].build()
-    answer = fake.registers_answer(2)
-    assert DIALECTS[profile.dialect].select_profile(answer).name == name
+    dialect = DIALECTS[profile.dialect]
+    answer = fake.registers_answer(dialect.detection_category)
+    # Nothing in an answer tells that ram_eep_micronova is the right map.
+    expected = "ram_eep_generic" if name == "ram_eep_micronova" else name
+    assert dialect.select_profile(answer).name == expected
 
 
-def test_every_profile_but_the_fallback_has_a_fake_module():
-    assert set(PROFILES) - set(FAKE_MODULES) == {"params_generic"}
+def test_every_profile_but_the_fallbacks_has_a_fake_module():
+    fallbacks = {dialect.fallback.name for dialect in DIALECTS.values()}
+    assert set(PROFILES) - set(FAKE_MODULES) == fallbacks
+
+
+def test_every_dialect_has_a_read_only_fallback():
+    for dialect in DIALECTS.values():
+        assert dialect.profiles[-1] is dialect.fallback
+        assert not dialect.fallback.writable
+        assert dialect.fallback.power is None
+        assert dialect.fallback.experimental
+
+
+def test_label_of_a_fake_module():
     assert FAKE_MODULES["params_ravelli_ktr_air"].label == (
         'FakeRavelliStove("ktr_air")'
     )

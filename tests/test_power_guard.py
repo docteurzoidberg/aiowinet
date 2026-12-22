@@ -20,7 +20,7 @@ def toggles(server):
 
 async def test_shutdown_stays_pending_until_final_cleaning(ram_eep_server):
     ram_eep_server.power_state = PowerState.RUNNING
-    async with PelletStove(ram_eep_server.host) as stove:
+    async with PelletStove(ram_eep_server.host, profile="ram_eep_micronova") as stove:
         assert (await stove.async_set_power(False)).result == PowerResult.TOGGLED
         assert stove.pending_power is False
         # The stove still reports the old status, then other statuses on its way.
@@ -40,7 +40,7 @@ async def test_shutdown_stays_pending_until_final_cleaning(ram_eep_server):
 
 async def test_start_stays_pending_until_the_stove_lights(ram_eep_server):
     ram_eep_server.power_state = PowerState.OFF
-    async with PelletStove(ram_eep_server.host) as stove:
+    async with PelletStove(ram_eep_server.host, profile="ram_eep_micronova") as stove:
         assert (await stove.async_set_power(True)).result == PowerResult.TOGGLED
         assert (await stove.async_set_power(True)).result == PowerResult.PENDING
         assert (await stove.async_set_power(False)).result == PowerResult.PENDING
@@ -55,7 +55,7 @@ async def test_start_stays_pending_until_the_stove_lights(ram_eep_server):
 
 async def test_any_read_confirms_a_pending_command(ram_eep_server):
     ram_eep_server.power_state = PowerState.OFF
-    async with PelletStove(ram_eep_server.host) as stove:
+    async with PelletStove(ram_eep_server.host, profile="ram_eep_micronova") as stove:
         await stove.async_set_power(True)
         ram_eep_server.power_state = PowerState.LIGHTING
         await stove.async_get_state()
@@ -65,7 +65,7 @@ async def test_any_read_confirms_a_pending_command(ram_eep_server):
 @pytest.mark.parametrize("alarm", [PowerState.ALARM, PowerState.ALARM_MEMORY])
 async def test_an_alarm_ends_the_pending_command(ram_eep_server, alarm):
     ram_eep_server.power_state = PowerState.OFF
-    async with PelletStove(ram_eep_server.host) as stove:
+    async with PelletStove(ram_eep_server.host, profile="ram_eep_micronova") as stove:
         await stove.async_set_power(True)
         ram_eep_server.power_state = alarm
         outcome = await stove.async_set_power(True)
@@ -75,7 +75,9 @@ async def test_an_alarm_ends_the_pending_command(ram_eep_server, alarm):
 
 async def test_guard_is_released_after_power_guard_seconds(ram_eep_server, caplog):
     ram_eep_server.power_state = PowerState.OFF
-    async with PelletStove(ram_eep_server.host, power_guard=0.05) as stove:
+    async with PelletStove(
+        ram_eep_server.host, profile="ram_eep_micronova", power_guard=0.05
+    ) as stove:
         await stove.async_set_power(True)
         await asyncio.sleep(0.1)
         with caplog.at_level(logging.WARNING, logger="aiowinet.client"):
@@ -86,7 +88,7 @@ async def test_guard_is_released_after_power_guard_seconds(ram_eep_server, caplo
 
 async def test_pending_command_can_be_cleared(ram_eep_server):
     ram_eep_server.power_state = PowerState.OFF
-    async with PelletStove(ram_eep_server.host) as stove:
+    async with PelletStove(ram_eep_server.host, profile="ram_eep_micronova") as stove:
         await stove.async_set_power(True)
         stove.clear_pending_power()
         assert (await stove.async_set_power(True)).result == PowerResult.TOGGLED
@@ -95,7 +97,7 @@ async def test_pending_command_can_be_cleared(ram_eep_server):
 async def test_lost_acknowledgement_keeps_the_guard(ram_eep_server):
     ram_eep_server.power_state = PowerState.OFF
     ram_eep_server.toggle_body = "not json"
-    async with PelletStove(ram_eep_server.host) as stove:
+    async with PelletStove(ram_eep_server.host, profile="ram_eep_micronova") as stove:
         with pytest.raises(PelletStovePowerOutcomeUnknownError):
             await stove.async_set_power(True)
         assert stove.pending_power is True
@@ -106,7 +108,7 @@ async def test_lost_acknowledgement_keeps_the_guard(ram_eep_server):
 async def test_rejected_toggle_clears_the_guard(ram_eep_server):
     ram_eep_server.power_state = PowerState.OFF
     ram_eep_server.toggle_body = '{"result": false}'
-    async with PelletStove(ram_eep_server.host) as stove:
+    async with PelletStove(ram_eep_server.host, profile="ram_eep_micronova") as stove:
         with pytest.raises(PelletStoveRejectedError):
             await stove.async_set_power(True)
         assert stove.pending_power is None

@@ -16,6 +16,32 @@ All notable changes to this project are documented here. The format follows
   answer that is not JSON is described (`not_json`: length, first character,
   place of the error) instead of quoted (`text`). Check the reports made with
   0.4.0 and older before sharing them.
+- **Boards nobody reported could be written to** in the `registers` and `ram_eep`
+  dialects, against what 0.4.0 announced. On a Thermorossi IDRA 21 (hydro),
+  `async_set_power_level` would have lit a stove that is off. Every dialect now
+  has a read-only fallback:
+  - `registers`: `thermorossi` is recognised from its category 1 registers (0 to
+    23, air stoves); any other board gets `registers_generic`.
+  - `ram_eep`: a board that is not a Bestove gets `ram_eep_generic`, which reads
+    what `ram_eep_micronova` reads. **To keep writing to such a stove, pass
+    `profile="ram_eep_micronova"`.**
+  - `params_model0` also needs `isOld: false` and the exact register list of the
+    board it is known from; other model 0 boards get `params_generic`.
+
+### Changed
+
+- With the `thermorossi` profile, `async_set_power_level` reads the status first
+  and raises `PelletStoveUnsupportedError` unless the stove is starting or on
+  (`Profile.power_level_may_light`).
+- `Dialect` has two more attributes, `fallback` and `detection_category`; a
+  dialect with a single profile no longer skips recognition.
+- `python -m aiowinet profiles --json`: `recognition` is `signature`, `by_name`
+  or `fallback` (`only_profile` is gone).
+- The fake modules are closer to the real ones: answers without
+  `Content-Length` (`close_delimited`), a write to a register that is not served
+  is refused, the toggle is refused in stand-by on firmware 0.42
+  (`toggle_refused_in`), and `FakeRegistersStove` serves the 24 registers of an
+  air stove.
 
 ## [0.4.0] - 2026-12-22
 

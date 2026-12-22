@@ -194,7 +194,8 @@ async def test_report_of_a_firmware_073_module():
     assert summary["settings_served"] is False
     assert summary["api_global_served"] is False
     assert summary["api_id_served"] is False
-    assert summary["categories"]["1"] == "11 values"
+    assert summary["categories"]["1"] == "24 values"
+    assert summary["categories"]["3"] == "84 values"
     assert summary["categories"]["4"] == "0 values"
     assert [read["error"] for read in report["reads"][-2:]] == [
         "ClientResponseError: invalid HTTP answer"

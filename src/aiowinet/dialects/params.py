@@ -13,7 +13,6 @@ the protocol reference.
 """
 
 import dataclasses
-import logging
 from collections.abc import Mapping
 
 from .._profile import Profile
@@ -21,9 +20,7 @@ from .._register import Register
 from ..const import API_KEY_SET_REGISTER
 from ..exceptions import PelletStoveResponseError
 from ..profiles import PARAMS_GENERIC, PARAMS_PROFILES
-from .base import RegisterKey
-
-_LOGGER = logging.getLogger(__name__)
+from .base import RegisterKey, recognise
 
 
 def _positive(payload: Mapping[str, object], key: str) -> float | None:
@@ -72,25 +69,15 @@ class ParamsDialect:
     """Registers listed as ``[id, value]`` pairs, one category per request."""
 
     name = "params"
-    # The default (first) profile, the recognised ones, then the fallback.
     profiles: tuple[Profile, ...] = PARAMS_PROFILES
+    fallback: Profile = PARAMS_GENERIC
+    detection_category = 2
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("params"), list)
 
     def select_profile(self, payload: Mapping[str, object]) -> Profile:
-        for profile in self.profiles:
-            if profile.matches is not None and profile.matches(payload):
-                return with_module_scales(profile, payload)
-        _LOGGER.warning(
-            "Stove board not recognised (module model %r, customisation code %r):"
-            " read only, with the %s profile; values may be wrong. Please report"
-            " the module answers (python -m aiowinet report)",
-            payload.get("model"),
-            payload.get("custom"),
-            PARAMS_GENERIC.name,
-        )
-        return with_module_scales(PARAMS_GENERIC, payload)
+        return with_module_scales(recognise(self, payload), payload)
 
     def parse_registers(
         self, payload: Mapping[str, object], category: int

@@ -21,9 +21,12 @@ What other projects report and is not used yet (facts only):
   bit 0 schedule active, bit 6 room control, bit 7 eco mode.
 """
 
+from collections.abc import Mapping
+
 from .._profile import CLEAR_BY_POWER_OFF, AlarmBits, PowerSwitch, Profile
 from .._register import Register
 from ..models import Activity, StoveAlarm, StoveStatus
+from ._answers import registers_register_ids
 
 
 class ThermorossiStatus(StoveStatus):
@@ -158,6 +161,17 @@ THERMOROSSI_ALARM_NAMES = (
     StoveAlarm.PROBE_STG_FAILURE,
 )
 
+# Category 1 of the air stoves: registers 0 to 23 (24 values on the stove read by the
+# author of thermorossi-ha, whose WINET_API.md names them). The IDRA 21 hydro also
+# serves register 112, its water set point.
+_AIR_REGISTERS = frozenset(range(24))
+
+
+def is_thermorossi_air_board(payload: Mapping[str, object]) -> bool:
+    """Tell whether a category 1 answer comes from a Thermorossi air stove."""
+    return registers_register_ids(payload) == _AIR_REGISTERS
+
+
 THERMOROSSI = Profile(
     name="thermorossi",
     dialect="registers",
@@ -189,4 +203,7 @@ THERMOROSSI = Profile(
     # written to the power register 12, and register 1, written here for on
     # and off, has no known meaning (superzu/hydrostove-thermorossi-ha).
     stoves=("Thermorossi: Slimquadro 9 Evo",),
+    matches=is_thermorossi_air_board,
+    # It does on the IDRA 21; nobody has said what an air stove does.
+    power_level_may_light=True,
 )

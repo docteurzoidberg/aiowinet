@@ -7,6 +7,7 @@ import pytest
 
 from aiowinet import (
     PelletStove,
+    PelletStoveRejectedError,
     PelletStoveResponseError,
     PowerState,
 )
@@ -52,7 +53,8 @@ async def test_frozen_values(fake_class):
 
 @pytest.mark.parametrize("fake_class", [FakeRamEepStove, FakeParamsStove])
 async def test_writes_change_the_fake(fake_class):
-    async with fake_class() as fake, PelletStove(fake.host) as stove:
+    profile = "params_model1" if fake_class is FakeParamsStove else "ram_eep_micronova"
+    async with fake_class() as fake, PelletStove(fake.host, profile=profile) as stove:
         assert await stove.async_set_power_level(4) == 4
         assert (await stove.async_get_state()).power_level == 4
 
@@ -74,6 +76,33 @@ def test_set_register_refuses_what_the_module_does_not_serve():
         ram_eep.set_register(33, 4)  # the status is in RAM
     ram_eep.set_register(33, 0, memory="ram")
     assert ram_eep.power_state == 0
+
+
+async def test_a_register_that_is_not_served_is_refused():
+    async with FakeParamsStove() as fake, aiohttp.ClientSession() as session:
+        form = {"key": "002", "memory": "1", "regId": "999", "value": "1"}
+        url = f"http://{fake.host}/ajax/set-register"
+        async with session.post(url, data=form) as response:
+            assert await response.json() == {"result": False}
+
+
+async def test_the_toggle_is_refused_in_standby_as_on_firmware_042():
+    async with FakeParamsStove() as fake, PelletStove(fake.host) as stove:
+        assert fake.power_state == PowerState.STANDBY
+        with pytest.raises(PelletStoveRejectedError):
+            await stove.async_toggle_power()
+        fake.power_state = PowerState.OFF
+        assert await stove.async_toggle_power() is True
+
+
+@pytest.mark.parametrize("close_delimited", [True, False])
+async def test_the_end_of_an_answer_is_the_end_of_the_connection(close_delimited):
+    async with FakeParamsStove() as fake, aiohttp.ClientSession() as session:
+        fake.close_delimited = close_delimited
+        url = f"http://{fake.host}/ajax/get-status"
+        async with session.post(url) as response:
+            assert ("Content-Length" in response.headers) is not close_delimited
+            assert (await response.json())["fwVer"] == "0.42"
 
 
 def test_base_fields_are_those_of_each_firmware():

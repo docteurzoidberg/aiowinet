@@ -156,7 +156,7 @@ async def test_set_standby_mode(params_server):
 
 
 async def test_standby_mode_does_not_exist_in_ram_eep(ram_eep_server):
-    async with PelletStove(ram_eep_server.host) as stove:
+    async with PelletStove(ram_eep_server.host, profile="ram_eep_micronova") as stove:
         with pytest.raises(PelletStoveUnsupportedError):
             await stove.async_set_standby_mode(True)
 
@@ -169,7 +169,7 @@ async def test_fan_regulation_does_not_exist(params_server):
 
 
 async def test_room_fan_does_not_exist_in_ram_eep(ram_eep_server):
-    async with PelletStove(ram_eep_server.host) as stove:
+    async with PelletStove(ram_eep_server.host, profile="ram_eep_micronova") as stove:
         with pytest.raises(PelletStoveUnsupportedError):
             await stove.async_set_room_fan(80)
 
@@ -188,7 +188,7 @@ async def test_power_toggle_and_guard(params_server):
 
 
 async def test_ram_eep_target_temperature_stays_in_whole_degrees(ram_eep_server):
-    async with PelletStove(ram_eep_server.host) as stove:
+    async with PelletStove(ram_eep_server.host, profile="ram_eep_micronova") as stove:
         assert await stove.async_set_target_temperature(22) == 22
         with pytest.raises(PelletStoveValueError):
             await stove.async_set_target_temperature(21.5)

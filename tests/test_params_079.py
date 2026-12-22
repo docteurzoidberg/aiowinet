@@ -16,7 +16,6 @@ from aiowinet import (
 )
 from aiowinet.profiles.micronova import is_model0_default_board
 from aiowinet.testing import FakeParams079Stove
-from aiowinet.testing.captures import PARAMS_079_FIELDS
 
 
 @pytest.fixture
@@ -26,13 +25,21 @@ async def model0_server():
 
 
 def test_signature():
-    fields = {**PARAMS_079_FIELDS, "model": 0, "cat": 2}
+    fields = FakeParams079Stove().registers_answer(2)
     assert is_model0_default_board(fields)
     assert not is_model0_default_board({**fields, "custom": 27436})
     assert not is_model0_default_board({**fields, "model": 1})
     no_scales = dict(fields)
     del no_scales["setTempDiv"]
     assert not is_model0_default_board(no_scales)
+    # "isOld" was false on the only board seen, and its meaning is not known.
+    assert not is_model0_default_board({**fields, "isOld": True})
+    no_old = dict(fields)
+    del no_old["isOld"]
+    assert not is_model0_default_board(no_old)
+    rows = fields["params"]
+    assert not is_model0_default_board({**fields, "params": [*rows, [900, 0]]})
+    assert not is_model0_default_board({**fields, "params": rows[:-1]})
 
 
 async def test_state_with_the_module_scales(model0_server, caplog):

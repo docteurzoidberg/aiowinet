@@ -177,6 +177,9 @@ def is_bestove_board(payload: Mapping[str, object]) -> bool:
     )
 
 
+# Chosen by name only (``profile="ram_eep_micronova"``): nothing in the answer of a
+# board tells that this map is the right one. Boards nobody reported are read
+# with the same registers and never written (``RAM_EEP_GENERIC``).
 RAM_EEP_MICRONOVA = Profile(
     name="ram_eep_micronova",
     dialect="ram_eep",
@@ -352,12 +355,22 @@ PARAMS_MODEL0_TARGET_TEMPERATURE = dataclasses.replace(
 )
 
 
+# Category 2 registers of the capture this board is known from.
+_MODEL0_REGISTERS = frozenset({0, 2, 3, 4, 50, 51, *range(59, 65), *range(300, 304)})
+
+
 def is_model0_default_board(payload: Mapping[str, object]) -> bool:
-    """Tell whether a register answer comes from the board of PARAMS_MODEL0."""
+    """Tell whether a category 2 answer comes from the board of PARAMS_MODEL0.
+
+    ``isOld`` was false in the capture, and nobody knows what it means when it
+    is true: such a board is not recognised, nor is one with other registers.
+    """
     return (
         payload.get("model") == 0
         and payload.get("custom") == MODEL0_DEFAULT_CUSTOM_CODE
+        and payload.get("isOld") is False
         and "setTempDiv" in payload
+        and params_register_ids(payload) == _MODEL0_REGISTERS
     )
 
 

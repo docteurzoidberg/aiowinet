@@ -13,16 +13,17 @@ from .._profile import Profile
 from .._register import Memory, Register
 from ..const import API_KEY_SET_REGISTER
 from ..exceptions import PelletStoveResponseError
-from ..profiles import RAM_EEP_MICRONOVA, RAM_EEP_PROFILES
-from .base import RegisterKey
+from ..profiles import RAM_EEP_GENERIC, RAM_EEP_PROFILES
+from .base import RegisterKey, recognise
 
 
 class RamEepDialect:
     """Micronova RAM/EEPROM registers, as served by the module."""
 
     name = "ram_eep"
-    # The first profile is the default one: boards no other profile recognises.
     profiles: tuple[Profile, ...] = RAM_EEP_PROFILES
+    fallback: Profile = RAM_EEP_GENERIC
+    detection_category = 2
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("ram"), list) or isinstance(
@@ -30,10 +31,7 @@ class RamEepDialect:
         )
 
     def select_profile(self, payload: Mapping[str, object]) -> Profile:
-        for profile in self.profiles:
-            if profile.matches is not None and profile.matches(payload):
-                return profile
-        return RAM_EEP_MICRONOVA
+        return recognise(self, payload)
 
     def parse_registers(
         self, payload: Mapping[str, object], category: int

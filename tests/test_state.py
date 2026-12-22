@@ -55,7 +55,7 @@ async def test_every_setting_at_255_reads_as_absent(name):
 
 async def test_a_write_the_board_does_not_report_is_an_error():
     async with FakeParamsStove() as fake, PelletStove(fake.host) as stove:
-        fake._write = lambda data: fake.set_register(51, 255)
+        fake._write = lambda data: fake._set_rows("param", 51, 255)
         with pytest.raises(PelletStoveResponseError, match="does not report it"):
             await stove.async_set_power_level(3)
 

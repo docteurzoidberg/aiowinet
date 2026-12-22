@@ -58,8 +58,9 @@ from .models import (
 _LOGGER = logging.getLogger(__name__)
 _READ_GAP = 0.1
 _WRITE_GAP = 0.15
-# Category read first to recognise the dialect: every dialect serves it.
-_DETECTION_CATEGORY = 2
+# Category read first to recognise the dialect: every dialect serves it. The board
+# is then recognised from the ``detection_category`` of the dialect.
+_DIALECT_CATEGORY = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +95,7 @@ class PelletStove:
         self._dialect: Dialect | None = None
         self._profile: Profile | None = None
         # A profile passed by the caller is kept; otherwise one is chosen from
-        # the first register answer, even when the dialect is forced.
+        # the register answers, even when the dialect is forced.
         self._profile_chosen = profile is not None
         if isinstance(profile, str):
             if profile not in PROFILES:
@@ -114,8 +115,6 @@ class PelletStove:
             # Until the first answer, a forced dialect shows its default
             # (first) profile; the answer may replace it.
             self._profile = self._profile or self._dialect.profiles[0]
-            # A dialect with a single profile leaves nothing to choose.
-            self._profile_chosen |= len(self._dialect.profiles) == 1
         if not power_guard > 0:
             raise PelletStoveValueError("power_guard must be positive")
         self._power_guard = power_guard
@@ -193,9 +192,8 @@ class PelletStove:
             key: payload[key] for key in ("model", "name", "signal") if key in payload
         }
         self._dialect = dialect
-        if not self._profile_chosen and category == _DETECTION_CATEGORY:
-            # Boards are recognised from category 2, whose register list is
-            # specific to each board; any other read leaves the choice open.
+        if not self._profile_chosen and category == dialect.detection_category:
+            # Any other category leaves the choice open.
             self._profile = dialect.select_profile(payload)
             self._profile_chosen = True
             _LOGGER.debug(
@@ -221,16 +219,18 @@ class PelletStove:
     async def _dialect_unlocked(
         self,
     ) -> tuple[Dialect, Profile, dict[int, dict[RegisterKey, int]]]:
-        """Return the dialect and profile, and the category read to find them."""
-        if (
-            self._dialect is not None
-            and self._profile is not None
-            and self._profile_chosen
-        ):
-            return self._dialect, self._profile, {}
-        raw = await self._fetch_category_unlocked(_DETECTION_CATEGORY)
-        assert self._dialect is not None and self._profile is not None
-        return self._dialect, self._profile, {_DETECTION_CATEGORY: raw}
+        """Return the dialect and profile, and the categories read to find them."""
+        fetched: dict[int, dict[RegisterKey, int]] = {}
+        if self._dialect is None:
+            fetched[_DIALECT_CATEGORY] = await self._fetch_category_unlocked(
+                _DIALECT_CATEGORY
+            )
+        assert self._dialect is not None
+        if not self._profile_chosen:
+            category = self._dialect.detection_category
+            fetched[category] = await self._fetch_category_unlocked(category)
+        assert self._profile is not None
+        return self._dialect, self._profile, fetched
 
     @property
     def dialect(self) -> str | None:
@@ -503,11 +503,17 @@ class PelletStove:
         self,
     ) -> tuple[Dialect, Profile, StoveStatus]:
         dialect, profile, fetched = await self._dialect_unlocked()
+        return dialect, profile, await self._status_unlocked(profile, fetched)
+
+    async def _status_unlocked(
+        self, profile: Profile, fetched: dict[int, dict[RegisterKey, int]]
+    ) -> StoveStatus:
+        """The status, from a category just read or a new read."""
         reg = profile.power_state
         raw = fetched.get(reg.category)
         if raw is None:
             raw = await self._fetch_category_unlocked(reg.category)
-        return dialect, profile, profile.status(int(self._decode_register(reg, raw)))
+        return profile.status(int(self._decode_register(reg, raw)))
 
     def _pending_guarded(self) -> bool:
         """Tell whether an unconfirmed command is still guarded.
@@ -595,12 +601,24 @@ class PelletStove:
         )
 
     async def async_set_power_level(self, level: int) -> int:
-        """Set the heating power level and return the readback."""
-        return int(
-            await self._write_dialect_register(
-                lambda p: p.power_level, "Power level", level
-            )
-        )
+        """Set the heating power level and return the readback.
+
+        On a board where writing the level could light the stove
+        (``Profile.power_level_may_light``), it is refused with
+        ``PelletStoveUnsupportedError`` unless the stove is starting or on.
+        """
+        async with self._request_lock:
+            _, profile, fetched = await self._dialect_unlocked()
+            self._require_writable(profile)
+            if profile.power_level_may_light:
+                encode(profile.power_level, level)  # refuse a bad level first
+                status = await self._status_unlocked(profile, fetched)
+                if status.activity not in (Activity.STARTING, Activity.ON):
+                    raise PelletStoveUnsupportedError(
+                        f"Power level not sent: with the {profile.name} profile it"
+                        f" could light the stove, which is not on ({status.label})"
+                    )
+            return int(await self._write_unlocked(profile.power_level, level))
 
     async def async_set_room_fan(self, percent: int) -> int:
         """Set the room fan in percent and return the readback.

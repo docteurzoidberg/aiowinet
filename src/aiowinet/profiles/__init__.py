@@ -5,15 +5,15 @@
   and 5;
 - ``ravelli``: the Ravelli boards (``params`` dialect, firmware 0.51);
 - ``thermorossi``: the Thermorossi boards (``registers`` dialect);
-- ``generic``: the read-only fallback for ``params`` boards no profile
+- ``generic``: the read-only fallback of each dialect, for boards no profile
   recognises.
 
-Each dialect tries its profiles in the order given here: the default first,
-the recognised boards, then the fallback.
+Each dialect tries its profiles in the order given here, its fallback last. The
+first one is the profile a forced dialect shows until the first answer.
 """
 
 from .._profile import Profile
-from .generic import PARAMS_GENERIC
+from .generic import PARAMS_GENERIC, RAM_EEP_GENERIC, REGISTERS_GENERIC
 from .micronova import (
     ALARM_STATES,
     PARAMS_MODEL0,
@@ -37,7 +37,11 @@ from .ravelli import (
 )
 from .thermorossi import THERMOROSSI, ThermorossiStatus
 
-RAM_EEP_PROFILES: tuple[Profile, ...] = (RAM_EEP_MICRONOVA, RAM_EEP_BESTOVE)
+RAM_EEP_PROFILES: tuple[Profile, ...] = (
+    RAM_EEP_MICRONOVA,
+    RAM_EEP_BESTOVE,
+    RAM_EEP_GENERIC,
+)
 PARAMS_PROFILES: tuple[Profile, ...] = (
     PARAMS_MODEL1,
     PARAMS_MODEL0,
@@ -45,7 +49,7 @@ PARAMS_PROFILES: tuple[Profile, ...] = (
     *RAVELLI_PROFILES,
     PARAMS_GENERIC,
 )
-REGISTERS_PROFILES: tuple[Profile, ...] = (THERMOROSSI,)
+REGISTERS_PROFILES: tuple[Profile, ...] = (THERMOROSSI, REGISTERS_GENERIC)
 
 __all__ = [
     "ALARM_STATES",
@@ -59,8 +63,10 @@ __all__ = [
     "PARAMS_RAVELLI_KTR_AIR_BLDC",
     "PARAMS_RAVELLI_KTR_HYDRO",
     "RAM_EEP_BESTOVE",
+    "RAM_EEP_GENERIC",
     "RAM_EEP_MICRONOVA",
     "RAM_EEP_PROFILES",
+    "REGISTERS_GENERIC",
     "REGISTERS_PROFILES",
     "THERMOROSSI",
     "TOGGLE_BLOCKED_STATES",

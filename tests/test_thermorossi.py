@@ -3,6 +3,7 @@
 import pytest
 
 from aiowinet import (
+    PROFILES,
     Activity,
     PelletStove,
     PelletStoveRejectedError,
@@ -13,6 +14,9 @@ from aiowinet import (
     StoveAlarm,
 )
 from aiowinet.profiles import THERMOROSSI, ThermorossiStatus
+from aiowinet.profiles.thermorossi import is_thermorossi_air_board
+from aiowinet.report import async_report
+from aiowinet.testing import FakeRegistersStove
 
 
 async def test_state(registers_server):
@@ -237,3 +241,77 @@ async def test_fan_level_needs_a_profile_that_has_it(params_server):
     async with PelletStove(params_server.host) as stove:
         with pytest.raises(PelletStoveUnsupportedError, match="params_model1"):
             await stove.async_set_fan_level(3)
+
+
+# The IDRA 21 hydro of superzu/hydrostove-thermorossi-ha (MIT, docs/registri.md),
+# off: power 0, and writing 1 to 5 there lights the stove; register 15 is a
+# constant, register 112 the water set point.
+IDRA21_OFF = {
+    0: 0x8000, 1: 0, 3: 8198, 6: 1, 7: 0, 12: 0, 15: 160, 18: 24, 21: 22, 22: 5000,
+    23: 0, 112: 70,
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("extra", [range(0), range(24)])
+async def test_an_idra_21_is_read_and_never_written(extra, caplog):
+    values = {reg: 0 for reg in extra} | IDRA21_OFF
+    async with (
+        FakeRegistersStove({1: [[reg, raw] for reg, raw in values.items()]}) as fake,
+        PelletStove(fake.host) as stove,
+    ):
+        state = await stove.async_get_state()
+        assert stove.profile is PROFILES["registers_generic"]
+        for command in (
+            stove.async_set_power_level(3),
+            stove.async_set_power(True),
+            stove.async_set_power(False),
+            stove.async_set_target_temperature(20),
+            stove.async_set_fan_level(2),
+            stove.async_clear_alarm(),
+        ):
+            with pytest.raises(PelletStoveUnsupportedError):
+                await command
+        report = await async_report(fake.host, gap=0)
+    assert state.power_state is ThermorossiStatus.OFF_1
+    assert (state.power_level, state.flue_temperature) == (0, 22)
+    # The report also reads the settings (019) and the status (no key).
+    assert {req.get("key") for req in fake.requests} == {"020", "019", None}
+    assert "not recognised" in caplog.text
+    assert report["summary"]["profile"] == "registers_generic"
+    assert report["summary"]["profile_writable"] is False
+
+
+@pytest.mark.parametrize("dialect", [None, "registers"])
+async def test_the_first_command_recognises_the_board_first(dialect):
+    # Nothing was read yet: the profile a forced dialect shows is not trusted.
+    async with (
+        FakeRegistersStove({1: [list(row) for row in IDRA21_OFF.items()]}) as fake,
+        PelletStove(fake.host, dialect=dialect) as stove,
+    ):
+        with pytest.raises(PelletStoveUnsupportedError, match="only reads"):
+            await stove.async_set_power_level(3)
+    assert commands(fake) == []
+
+
+def test_signature():
+    answer = FakeRegistersStove().registers_answer(1)
+    assert is_thermorossi_air_board(answer)
+    rows = answer["registers"]
+    assert not is_thermorossi_air_board({"registers": [*rows, [112, 70]]})
+    assert not is_thermorossi_air_board({"registers": rows[:-1]})
+    assert not is_thermorossi_air_board({"registers": []})
+
+
+@pytest.mark.parametrize("code", [0, 1, 7, 8, 9, 42])
+async def test_the_power_level_never_lights_the_stove(registers_server, code):
+    registers_server.power_state = code
+    async with PelletStove(registers_server.host) as stove:
+        with pytest.raises(PelletStoveUnsupportedError, match="could light"):
+            await stove.async_set_power_level(3)
+        # The status is read again for each command.
+        registers_server.power_state = 3
+        assert await stove.async_set_power_level(2) == 2
+        registers_server.power_state = code
+        with pytest.raises(PelletStoveUnsupportedError, match="could light"):
+            await stove.async_set_power_level(3)
+    assert [req["value"] for req in commands(registers_server)] == ["2"]

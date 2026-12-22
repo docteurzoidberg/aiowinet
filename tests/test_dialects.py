@@ -53,6 +53,7 @@ _TOY_POWER_STATE = Register("power_state", "ram", 0, read_only=True)
 # Register names are free: the profile says what each setting is.
 _TOY_SET_POINT = Register("wanted", "ram", 1, fmt=float, scale=0.5)
 _TOY_POWER = Register("heat", "ram", 2)
+# Stands for the profile and for the fallback of the made-up dialect.
 _TOY_PROFILE = Profile(
     name="toy_board",
     dialect="toy",
@@ -69,6 +70,8 @@ class _ToyDialect:
 
     name = "toy"
     profiles: tuple[Profile, ...] = (_TOY_PROFILE,)
+    fallback: Profile = _TOY_PROFILE
+    detection_category = 2
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("toy"), list)

@@ -62,12 +62,33 @@ async def test_bestove_board_is_never_written(command):
     assert {req["key"] for req in fake.requests} == {"020"}
 
 
-async def test_other_ram_eep_boards_keep_the_micronova_profile():
+async def test_other_ram_eep_boards_are_read_and_never_written(caplog):
     async with FakeRamEepStove() as fake, PelletStove(fake.host) as stove:
         state = await stove.async_get_state()
-        assert stove.profile is PROFILES["ram_eep_micronova"]
+        assert stove.profile is PROFILES["ram_eep_generic"]
+        for command in (
+            stove.async_set_target_temperature(20),
+            stove.async_set_power_level(2),
+            stove.async_set_fan_regulation("fan2", "1"),
+            stove.async_set_power(False),
+            stove.async_toggle_power(),
+        ):
+            with pytest.raises(PelletStoveUnsupportedError):
+                await command
+    # Read as with the aiopelletstove 1.x map.
     assert state.alarms is None
     assert state.standby_mode is True
+    assert state.ignition_count is not None
+    assert "not recognised" in caplog.text
+    assert {req["key"] for req in fake.requests} == {"020"}
+
+
+async def test_the_micronova_map_writes_when_it_is_chosen_by_name():
+    async with (
+        FakeRamEepStove() as fake,
+        PelletStove(fake.host, profile="ram_eep_micronova") as stove,
+    ):
+        assert await stove.async_set_target_temperature(20) == 20
 
 
 @pytest.mark.parametrize("fields", [{"ccode": "999"}, {"model": 4}])
@@ -75,7 +96,9 @@ async def test_another_board_is_not_a_bestove(fields):
     async with FakeBestoveStove() as fake:
         fake.answer_fields.update(fields)
         report = await async_report(fake.host, categories=[2], gap=0)
-    assert report["summary"]["profile"] == "ram_eep_micronova"
+    assert report["summary"]["profile"] == "ram_eep_generic"
+    assert report["summary"]["profile_writable"] is False
+    assert report["summary"]["profile_verified"] is False
 
 
 async def test_report_of_a_bestove_module():

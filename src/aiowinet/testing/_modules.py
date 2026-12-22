@@ -50,9 +50,9 @@ class FakeRamEepStove(FakeStove):
     def _registers_answer(self, frames: Any, category: int) -> dict[str, Any]:
         return dict(frames.get(category, {"ram": [], "eep": []}))
 
-    def _write(self, data: dict[str, str]) -> None:
+    def _write(self, data: dict[str, str]) -> bool:
         memory = "ram" if data["memory"] == "0" else "eep"
-        self._set_rows(memory, int(data["regId"]), int(data["value"]))
+        return self._set_rows(memory, int(data["regId"]), int(data["value"]))
 
 
 class FakeBestoveStove(FakeRamEepStove):
@@ -78,8 +78,8 @@ class _FakeListStove(FakeStove):
             row for rows in self.frames.values() for row in rows if row[0] == reg_id
         ]
 
-    def _write(self, data: dict[str, str]) -> None:
-        self._set_rows(self.memories[0], int(data["regId"]), int(data["value"]))
+    def _write(self, data: dict[str, str]) -> bool:
+        return self._set_rows(self.memories[0], int(data["regId"]), int(data["value"]))
 
 
 class FakeParamsStove(_FakeListStove):
@@ -87,7 +87,8 @@ class FakeParamsStove(_FakeListStove):
 
     By default the module of an Invicta Fontica 8: model 1, firmware 0.42,
     categories 2 and 11 of a real answer (``PARAMS_042_FRAMES``), taken in
-    stand-by; tests set ``power_state`` to the status they need.
+    stand-by; tests set ``power_state`` to the status they need. As on that
+    stove, the power toggle is refused in stand-by (status 7).
 
     - ``model``: module model sent with every register answer;
     - ``base_fields``: the fields this firmware sends with every register
@@ -111,6 +112,8 @@ class FakeParamsStove(_FakeListStove):
             PARAMS_042_FIELDS if base_fields is None else base_fields
         )
         self.answer_fields: dict[str, Any] = {}
+        if base_fields is None:
+            self.toggle_refused_in = frozenset({7})
 
     @property
     def power_state(self) -> int:
@@ -184,16 +187,25 @@ class FakeRavelliStove(FakeParamsStove):
 class FakeRegistersStove(_FakeListStove):
     """A module answering in the "registers" dialect (Thermorossi boards).
 
-    The register values are synthetic: no owner published a raw answer. As on
-    a real module with firmware 0.73 (notarobot63/thermorossi-ha, issue 6),
-    the module settings are refused and the REST endpoints answer invalid
-    HTTP; the bytes sent here are made up.
+    The register values are synthetic: no owner published a raw answer. The
+    registers served are those of an air stove (0 to 23, 24 to 65 and 128 to 211
+    in categories 1, 2 and 3), and the other fields of each answer those
+    WINET_API.md of notarobot63/thermorossi-ha names. As on a real module with
+    firmware 0.73 (same project, issue 6), the module settings are refused and
+    the REST endpoints answer invalid HTTP; the bytes sent here are made up.
     """
 
     memories: ClassVar[tuple[str, ...]] = ("register",)
 
     def __init__(self, frames: dict[int, list[list[int]]] | None = None):
         super().__init__(REGISTERS_FRAMES if frames is None else frames)
+        self.base_fields: dict[str, Any] = {
+            "key": "020",
+            "rssi": -52,
+            "authLevel": 0,
+            "localWeb": 1,
+            "name": "NO NAME",
+        }
         self.module_status["fwVer"] = "0.73"
         self.invalid_http = {
             "/api/global": b"not found\r\n\r\n",
@@ -211,7 +223,11 @@ class FakeRegistersStove(_FakeListStove):
             row[1] = (row[1] & ~0xFF) | value
 
     def _registers_answer(self, frames: Any, category: int) -> dict[str, Any]:
-        return {"registers": frames.get(category, [])}
+        return {
+            **self.base_fields,
+            "cat": category,
+            "registers": frames.get(category, []),
+        }
 
 
 @dataclass(frozen=True)
@@ -241,7 +257,7 @@ class FakeModule:
 
 
 # The fake module of each profile, by profile name. A profile missing here has
-# none (the read-only fallback for unknown boards).
+# none (the read-only fallbacks for unknown boards).
 FAKE_MODULES: dict[str, FakeModule] = {
     "params_model1": FakeModule(FakeParamsStove, (), "published"),
     "params_model0": FakeModule(FakeParams079Stove, (), "published"),

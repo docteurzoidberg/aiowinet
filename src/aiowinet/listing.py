@@ -79,9 +79,7 @@ def _values(profile: Profile, names: Sequence[str]) -> list[str]:
 def _recognition(profile: Profile, dialect: Dialect) -> str:
     if profile.matches is not None:
         return "signature"
-    if len(dialect.profiles) == 1:
-        return "only_profile"
-    return "fallback"
+    return "fallback" if profile is dialect.fallback else "by_name"
 
 
 def _on_off(profile: Profile) -> dict[str, Any]:
@@ -174,8 +172,9 @@ def integration(profile: Profile, dialect: Dialect) -> dict[str, Any]:
     """The integration state of a profile of ``dialect``.
 
     - ``recognition``: ``signature`` (recognised from the answer of its
-      board), ``only_profile`` (the only profile of its dialect) or
-      ``fallback`` (boards no other profile of the dialect recognises);
+      board), ``by_name`` (only with ``profile=``: no answer tells it is the
+      right one) or ``fallback`` (boards no other profile of the dialect
+      recognises);
     - ``read_only``: nothing is written to the board;
     - ``verified_on``: the stove the map was confirmed on through this
       library, or ``None``;
@@ -226,7 +225,7 @@ def catalog() -> dict[str, Any]:
 
 _RECOGNITION_TEXT = {
     "signature": "recognised from its answers",
-    "only_profile": "the only profile of its dialect",
+    "by_name": "chosen by name only (profile=)",
     "fallback": "fallback for boards no other profile recognises",
 }
 _FUNCTION_TEXT = {
@@ -305,7 +304,7 @@ README_END = "<!-- profiles:end -->"
 
 _RECOGNITION_MARKDOWN = {
     "signature": "from its answers",
-    "only_profile": "only profile of its dialect",
+    "by_name": "by name only (`profile=`)",
     "fallback": "fallback for unknown boards",
 }
 _FUNCTION_HEADERS = {

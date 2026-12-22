@@ -46,6 +46,11 @@ class FakeStove:
     - ``module_id``: identifier given in the UDP discovery answer, sent from
       ``discovery_port`` on 127.0.0.1; ``discovery_answers = False`` makes the
       fake ignore discovery.
+    - ``toggle_refused_in``: status codes in which the power toggle is refused
+      (``{"result": false}``).
+    - ``close_delimited``: answer as the real modules do, without
+      ``Content-Length``, the end of the body being the end of the connection
+      (default); ``False`` sends ordinary aiohttp answers.
     - ``responder``: an async callable ``(request, fields)`` called first for
       every request; it may wait, change the fake, return its own response,
       or call ``drop(request)`` to close the connection without answering.
@@ -68,6 +73,8 @@ class FakeStove:
         self.requests: list[dict[str, str]] = []
         self.bodies: list[str] = []
         self.toggle_body = '{"result": true}'
+        self.toggle_refused_in: frozenset[int] = frozenset()
+        self.close_delimited = True
         self.status = 200
         self.body: str | None = None
         self.delay = 0.0
@@ -151,7 +158,8 @@ class FakeStove:
     def _registers_answer(self, frames: Any, category: int) -> dict[str, Any]:
         raise NotImplementedError
 
-    def _write(self, data: dict[str, str]) -> None:
+    def _write(self, data: dict[str, str]) -> bool:
+        """Change the register; False when this module does not serve it."""
         raise NotImplementedError
 
     async def _handle(self, request: web.Request) -> web.Response:
@@ -184,9 +192,14 @@ class FakeStove:
                 text = json.dumps(self.api_answers.get(request.path, {"result": False}))
             else:
                 text = self._answer(data)
-            return web.Response(
-                text=text + self.trailing_data, content_type="application/json"
-            )
+            text += self.trailing_data
+            if self.close_delimited and request.transport is not None:
+                request.transport.write(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n"
+                    + text.encode()
+                )
+                return self.drop(request)
+            return web.Response(text=text, content_type="application/json")
         finally:
             self.in_flight -= 1
             self.timings.append((data.get("key", ""), received, loop.time()))
@@ -194,14 +207,15 @@ class FakeStove:
     def _answer(self, data: dict[str, str]) -> str:
         key = data.get("key")
         if key == API_KEY_TOGGLE_POWER:
+            if self.toggle_refused_in and self.power_state in self.toggle_refused_in:
+                return json.dumps({"result": False})
             return self.toggle_body
         if key == API_KEY_GET_SETTINGS:
             return json.dumps(
                 {"result": False} if self.settings is None else self.settings
             )
         if key == API_KEY_SET_REGISTER:
-            self._write(data)
-            return json.dumps({"result": True})
+            return json.dumps({"result": self._write(data)})
         if key != API_KEY_GET_REGISTERS or "category" not in data:
             return json.dumps({"result": False})
         category = int(data["category"])

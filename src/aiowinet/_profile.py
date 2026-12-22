@@ -212,8 +212,9 @@ class Profile:
     # read with this profile, not a promise. ``verified_on`` names the one
     # confirmed through this library, if any.
     stoves: tuple[str, ...] = ()
-    # Recognises the board from a register answer (the first one read), when
-    # its dialect has several profiles. None: any answer of the dialect.
+    # Recognises the board from its answer for the detection category of the
+    # dialect. None: never chosen from an answer, except the fallback of the
+    # dialect (``Dialect.fallback``); ``profile=`` chooses it by name.
     matches: Callable[[Mapping[str, object]], bool] | None = field(
         default=None, compare=False
     )
@@ -221,6 +222,10 @@ class Profile:
     # no power command. A board that is not recognised gets such a profile, so
     # that a value meant for another board is never written to it.
     writable: bool = True
+    # True when writing the power level could light a stove that is not burning (some
+    # boards are turned on that way): ``async_set_power_level`` then reads the
+    # status first and refuses unless the stove is starting or on.
+    power_level_may_light: bool = False
 
     def __post_init__(self) -> None:
         problems = self._problems()

@@ -31,7 +31,7 @@ async def test_profile_is_chosen_with_the_dialect(ram_eep_server, params_server)
     async with PelletStove(ram_eep_server.host) as stove:
         await stove.async_get_state()
         assert stove.profile is not None
-        assert stove.profile.name == "ram_eep_micronova"
+        assert stove.profile.name == "ram_eep_generic"
 
 
 async def test_another_module_model_is_read_only(params_server, caplog):
@@ -131,6 +131,8 @@ def test_profiles_by_name():
         "params_ravelli_ktr_air",
         "params_ravelli_ktr_air_bldc",
         "params_generic",
+        "ram_eep_generic",
+        "registers_generic",
         "ram_eep_micronova",
         "ram_eep_bestove",
         "params_ravelli_ktr_hydro",
@@ -227,11 +229,11 @@ async def test_ashpan_cleaning_confirms_a_start(params_server):
         assert stove.pending_power is None
 
 
-def test_every_known_profile_but_the_generic_one_names_stoves():
+def test_every_known_profile_but_the_generic_ones_names_stoves():
     from aiowinet.dialects import PROFILES
 
     for name, profile in PROFILES.items():
-        assert bool(profile.stoves) == (name != "params_generic"), name
+        assert bool(profile.stoves) == (not name.endswith("_generic")), name
         assert all(stove and stove == stove.strip() for stove in profile.stoves)
 
 

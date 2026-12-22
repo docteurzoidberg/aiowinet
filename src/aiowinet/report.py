@@ -240,7 +240,12 @@ def summarize(entries: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         dialect = next((d for d in DIALECTS.values() if d.matches(detection)), None)
         summary["dialect"] = None if dialect is None else dialect.name
         if dialect is not None:
-            summary.update(_profile_summary(dialect, detection))
+            board = by_request.get(
+                f"POST {PATH_GET_REGISTERS} key={API_KEY_GET_REGISTERS}"
+                f"&category={dialect.detection_category}"
+            )
+            if isinstance(board, dict):
+                summary.update(_profile_summary(dialect, board))
         for field in ("model", "custom", "isOld"):
             if field in detection:
                 summary[field] = detection[field]
@@ -275,7 +280,7 @@ def summarize(entries: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 
 
 def _profile_summary(dialect: Dialect, detection: Mapping[str, Any]) -> dict[str, Any]:
-    """The profile the client would read the stove with, from category 2."""
+    """The profile the client would read the stove with."""
     try:
         profile = dialect.select_profile(detection)
     except PelletStoveError as err:
