@@ -7,7 +7,26 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python scripts/check_tag.py "$TAG"
+        env:
+          TAG: ${{ github.ref_name }}
+  test:
+    needs: tag
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
   build:
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

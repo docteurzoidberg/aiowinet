@@ -28,7 +28,7 @@ Changelog = "https://github.com/docteurzoidberg/aiowinet/blob/main/CHANGELOG.md"
 Issues = "https://github.com/docteurzoidberg/aiowinet/issues"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.24", "mypy>=1.13", "ruff>=0.9", "build>=1.2"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "mypy>=1.13", "ruff==0.17.7", "build>=1.2"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

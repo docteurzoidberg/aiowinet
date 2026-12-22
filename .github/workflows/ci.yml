@@ -1,11 +1,15 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, multi-dialect]
   pull_request:
+  # The release workflow runs these jobs before it builds anything.
+  workflow_call:
 permissions: {}
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Not github.workflow: when the release calls this file, that is "Release", and
+  # the two workflows would share one group.
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   test:
