@@ -153,7 +153,7 @@ stand-by and counters.
 | --- | --- | --- | --- | --- | --- |
 | `ram_eep_micronova` | `ram_eep` | Duepi: EVO | fallback for unknown boards | **verified** on the aiowinet 1.x author's stove (model not documented) | `FakeRamEepStove()` (synthetic) |
 | `ram_eep_bestove` | `ram_eep` | Bestove | from its answers | experimental, **read only** | `FakeBestoveStove()` (published answer) |
-| `params_model1` | `params` | Invicta: Fontica 8 | from its answers | **verified** on Invicta Fontica 8, module firmware 0.42 | `FakeParamsStove()` (synthetic) |
+| `params_model1` | `params` | Invicta: Fontica 8 | from its answers | **verified** on Invicta Fontica 8, module firmware 0.42 | `FakeParamsStove()` (published answer) |
 | `params_model0` | `params` | Thermorossi | from its answers | experimental | `FakeParams079Stove()` (published answer) |
 | `params_model5_air` | `params` | Stufe a Pellet Italia | from its answers | experimental | `FakeParams017Stove()` (published answer) |
 | `params_ravelli_air_rds` | `params` | Ravelli: AIR-RDS board | from its answers | experimental | `FakeRavelliStove("air_rds")` (published answer) |
@@ -275,11 +275,12 @@ async def test_reads_the_stove() -> None:
 
 There is one fake module per profile; `aiowinet.testing.FAKE_MODULES` gives,
 for each profile name, its class, its arguments and whether its register
-answers are a published real answer or synthetic:
+answers are a published real answer (`aiowinet.testing.captures`, with their
+sources) or synthetic (`aiowinet.testing.synthetic`):
 
 | Fake module | Profile | Register answers |
 | --- | --- | --- |
-| `FakeParamsStove` | `params_model1` | synthetic |
+| `FakeParamsStove` | `params_model1` | categories 2 and 11 of an Invicta Fontica 8, taken in stand-by |
 | `FakeParams079Stove` | `params_model0` (module model 0, firmware 0.79) | category 2 and settings of a published capture |
 | `FakeParams017Stove` | `params_model5_air` (module model 5, firmware 0.17) | published |
 | `FakeRavelliStove(board)` | Ravelli profiles; `board` is `"air_rds"`, `"ktr_air"`, `"ktr_air_bldc"` or `"ktr_hydro"` | published |

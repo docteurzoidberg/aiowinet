@@ -87,7 +87,7 @@ _FROZEN = {
     "params_model1": (
         "signature",
         False,
-        ("FakeParamsStove", [], "synthetic"),
+        ("FakeParamsStove", [], "published"),
         "rrwwwrw-ww-",
         ("toggle", "bits", "request"),
     ),
@@ -194,7 +194,7 @@ def test_only_the_invicta_and_micronova_maps_are_verified():
 def test_each_fake_module_is_read_with_its_profile(name):
     profile = PROFILES[name]
     fake = FAKE_MODULES[name].build()
-    answer = fake._registers_answer(fake.frames, 2)
+    answer = fake.registers_answer(2)
     assert DIALECTS[profile.dialect].select_profile(answer).name == name
 
 

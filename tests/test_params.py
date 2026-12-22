@@ -1,4 +1,4 @@
-"""The "params" dialect, against a real HTTP server shaped like a model 1 module."""
+"""The "params" dialect, against the real answers of a model 1 module."""
 
 import pytest
 
@@ -18,12 +18,13 @@ async def test_state(params_server):
     async with PelletStove(params_server.host) as stove:
         state = await stove.async_get_state()
         assert stove.dialect == "params"
-    assert state.air_temperature == 19.5
-    assert state.power_state == PowerState.OFF
-    assert state.target_temperature == 20.5
+    # The real answers of an Invicta Fontica 8 in stand-by (firmware 0.42).
+    assert state.air_temperature == 21.0
+    assert state.power_state == PowerState.STANDBY
+    assert state.target_temperature == 21.0
     assert state.power_level == 2
     assert state.standby_mode is True
-    assert state.buzzer is False
+    assert state.buzzer is True
     assert state.room_fan == 100
     assert state.alarms == frozenset()
     # Not available in this dialect.
@@ -105,6 +106,7 @@ async def test_bad_rows_are_rejected(params_server, body):
 async def test_set_target_temperature_in_half_degrees(params_server):
     async with PelletStove(params_server.host) as stove:
         assert await stove.async_set_target_temperature(21.5) == 21.5
+        assert (await stove.async_get_state()).target_temperature == 21.5
         for value in (21.3, 4.5, 40.5):
             with pytest.raises(PelletStoveValueError):
                 await stove.async_set_target_temperature(value)
@@ -153,8 +155,8 @@ async def test_set_standby_mode(params_server):
     }
 
 
-async def test_standby_mode_does_not_exist_in_ram_eep(stove_server):
-    async with PelletStove(stove_server.host) as stove:
+async def test_standby_mode_does_not_exist_in_ram_eep(ram_eep_server):
+    async with PelletStove(ram_eep_server.host) as stove:
         with pytest.raises(PelletStoveUnsupportedError):
             await stove.async_set_standby_mode(True)
 
@@ -166,8 +168,8 @@ async def test_fan_regulation_does_not_exist(params_server):
             await stove.async_set_fan_regulation("fan2", "4")
 
 
-async def test_room_fan_does_not_exist_in_ram_eep(stove_server):
-    async with PelletStove(stove_server.host) as stove:
+async def test_room_fan_does_not_exist_in_ram_eep(ram_eep_server):
+    async with PelletStove(ram_eep_server.host) as stove:
         with pytest.raises(PelletStoveUnsupportedError):
             await stove.async_set_room_fan(80)
 
@@ -185,8 +187,8 @@ async def test_power_toggle_and_guard(params_server):
     ]
 
 
-async def test_ram_eep_target_temperature_stays_in_whole_degrees(stove_server):
-    async with PelletStove(stove_server.host) as stove:
+async def test_ram_eep_target_temperature_stays_in_whole_degrees(ram_eep_server):
+    async with PelletStove(ram_eep_server.host) as stove:
         assert await stove.async_set_target_temperature(22) == 22
         with pytest.raises(PelletStoveValueError):
             await stove.async_set_target_temperature(21.5)
@@ -203,10 +205,10 @@ async def test_read_many_reads_each_category_once(params_server) -> None:
     async with PelletStove(params_server.host, dialect="params") as stove:
         values = await stove.async_read_many(regs)
     assert values == {
-        "air_temperature": 19.5,
+        "air_temperature": 21.0,
         "standby_mode": True,
-        "target_temperature": 20.5,
-        "buzzer": False,
+        "target_temperature": 21.0,
+        "buzzer": True,
     }
     assert [req["category"] for req in params_server.requests] == ["2", "11"]
 

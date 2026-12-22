@@ -67,7 +67,7 @@ async def test_fields_sent_with_the_registers(params_server):
         await stove.async_get_state()
         assert stove.module_model == 1
         assert stove.module_name == "NO NAME"
-        assert stove.module_signal == 4
+        assert stove.module_signal == 2
 
 
 @pytest.mark.parametrize(
@@ -88,7 +88,7 @@ async def test_malformed_fields_sent_with_the_registers(params_server, fields):
         )
 
 
-async def test_ram_eep_answers_without_these_fields(stove_server):
-    async with PelletStove(stove_server.host) as stove:
+async def test_ram_eep_answers_without_these_fields(ram_eep_server):
+    async with PelletStove(ram_eep_server.host) as stove:
         await stove.async_get_state()
         assert stove.module_model is None

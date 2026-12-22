@@ -20,7 +20,8 @@ from aiowinet.profiles.ravelli import (
     RavelliKtrHydroStatus,
     RavelliRdsStatus,
 )
-from aiowinet.testing import RAVELLI_KTR_AIR_BLDC_RUNNING, FakeRavelliStove
+from aiowinet.testing import FakeRavelliStove
+from aiowinet.testing.captures import RAVELLI_KTR_AIR_BLDC_RUNNING
 
 
 @pytest.mark.parametrize(

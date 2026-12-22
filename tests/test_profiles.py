@@ -18,16 +18,17 @@ from aiowinet import (
     StoveAlarm,
 )
 from aiowinet.profiles import micronova as p
+from aiowinet.testing import FakeParamsStove
 
 
-async def test_profile_is_chosen_with_the_dialect(stove_server, params_server):
+async def test_profile_is_chosen_with_the_dialect(ram_eep_server, params_server):
     async with PelletStove(params_server.host) as stove:
         assert stove.profile is None
         await stove.async_get_state()
         assert stove.profile is not None
         assert stove.profile.name == "params_model1"
         assert not stove.profile.experimental
-    async with PelletStove(stove_server.host) as stove:
+    async with PelletStove(ram_eep_server.host) as stove:
         await stove.async_get_state()
         assert stove.profile is not None
         assert stove.profile.name == "ram_eep_micronova"
@@ -75,31 +76,17 @@ def test_model1_board_signature():
 
 
 def test_model1_board_signature_real_answer():
-    # Category 2 of the Invicta Fontica 8 (firmware 0.42), read on 2026-12-15
-    # with the module name replaced.
-    answer = {
-        "params": [[0, 42], [1, 6], [2, 7], [3, 0], [50, 42], [51, 2], [242, 0]],
-        "cat": 2,
-        "signal": 2,
-        "bk": 0,
-        "authLevel": 0,
-        "model": 1,
-        "name": "Stove",
-    }
-    assert p.is_model1_board(answer)
+    # Categories 2 and 11 of the Invicta Fontica 8 (firmware 0.42).
+    fake = FakeParamsStove()
+    assert p.is_model1_board(fake.registers_answer(2))
+    assert p.is_model1_board(fake.registers_answer(11))
 
 
 async def test_model1_answer_of_another_board_is_read_only(params_server):
     # Same model number, other registers: writing params_model1 values would
     # set a Ravelli AIR-TOUCH to twice the requested temperature.
-    original = params_server._registers_answer
-
-    def answer(frames, category):
-        fields = original(frames, category)
-        del fields["bk"]
-        return {**fields, **RAVELLI_FIELDS, "cat": category}
-
-    params_server._registers_answer = answer
+    fields = {key: value for key, value in RAVELLI_FIELDS.items() if key != "cat"}
+    params_server.base_fields = fields
     async with PelletStove(params_server.host) as stove:
         await stove.async_get_state()
         assert stove.profile is PROFILES["params_generic"]

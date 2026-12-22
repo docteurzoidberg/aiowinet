@@ -15,7 +15,8 @@ from aiowinet import (
     PowerState,
 )
 from aiowinet.profiles.micronova import is_model0_default_board
-from aiowinet.testing import PARAMS_079_FIELDS, FakeParams079Stove
+from aiowinet.testing import FakeParams079Stove
+from aiowinet.testing.captures import PARAMS_079_FIELDS
 
 
 @pytest.fixture

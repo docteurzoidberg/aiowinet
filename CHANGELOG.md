@@ -89,6 +89,20 @@ All notable changes to this project are documented here. The format follows
   `raw_max`): they used to bypass every check.
 - When `async_set_power` and `async_clear_alarm` send a command is decided by
   pure functions (`aiowinet._power`), tested without HTTP; unchanged.
+- **Breaking:** `aiowinet.testing` is a package: the fake modules and
+  `FAKE_MODULES` are still imported from it, the register answers moved to
+  `aiowinet.testing.captures` (answers of real modules, each with its source)
+  and `aiowinet.testing.synthetic` (written by hand).
+  - `FakeParamsStove` serves categories 2 and 11 of a real Invicta Fontica 8
+    in stand-by (`captures.PARAMS_042_FRAMES`) instead of made-up values
+    (`PARAMS_FRAMES`): its status is 7 until a test sets `power_state`, the
+    room and the set point are 21 C, the buzzer is on.
+  - `FakeParamsStove(model=..., base_fields=...)`: the fields a firmware sends
+    with every register answer. `FakeParams079Stove` no longer answers `bk`
+    and `authLevel`, absent from the published capture.
+  - `set_register` raises `ValueError` for a memory or a register the module
+    does not serve, instead of ignoring the memory and changing nothing.
+  - `registers_answer(category)`: the answer to a register read, without HTTP.
 
 ### Added
 

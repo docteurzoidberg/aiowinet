@@ -33,8 +33,8 @@ def writes(fake):
     return [req for req in fake.requests if req.get("key") == "002"]
 
 
-async def test_state_uses_one_request_per_category(stove_server):
-    async with PelletStove(stove_server.host) as stove:
+async def test_state_uses_one_request_per_category(ram_eep_server):
+    async with PelletStove(ram_eep_server.host) as stove:
         state = await stove.async_get_state()
     assert state.air_temperature == 21.5
     assert state.flue_temperature == 118
@@ -45,42 +45,42 @@ async def test_state_uses_one_request_per_category(stove_server):
     assert state.ignition_count == 766
     assert state.fan2_regulation.value == "2"
     assert state.fan3_regulation.value == "auto"
-    assert stove_server.requests == [
+    assert ram_eep_server.requests == [
         {"key": "020", "category": str(cat)} for cat in (2, 11, 5)
     ]
 
 
-async def test_status_category_is_read_last_on_later_polls(stove_server):
+async def test_status_category_is_read_last_on_later_polls(ram_eep_server):
     """The status category comes last, so the status is as fresh as possible."""
-    async with PelletStove(stove_server.host) as stove:
+    async with PelletStove(ram_eep_server.host) as stove:
         await stove.async_get_state()
-        stove_server.requests.clear()
+        ram_eep_server.requests.clear()
         await stove.async_get_state()
         await stove.async_get_state(include_diagnostics=False)
-    assert keys(stove_server) == [("020", cat) for cat in ("11", "5", "2", "11", "2")]
+    assert keys(ram_eep_server) == [("020", cat) for cat in ("11", "5", "2", "11", "2")]
 
 
-async def test_concurrent_poll_power_and_write_never_overlap(stove_server):
-    stove_server.power_state = PowerState.OFF
-    stove_server.delay = 0.01
-    async with PelletStove(stove_server.host) as stove, asyncio.timeout(5):
+async def test_concurrent_poll_power_and_write_never_overlap(ram_eep_server):
+    ram_eep_server.power_state = PowerState.OFF
+    ram_eep_server.delay = 0.01
+    async with PelletStove(ram_eep_server.host) as stove, asyncio.timeout(5):
         await asyncio.gather(
             stove.async_get_state(),
             stove.async_set_power(True),
             stove.async_write(r.TARGET_TEMPERATURE, 24),
         )
-    assert stove_server.peak == 1
+    assert ram_eep_server.peak == 1
 
 
-async def test_requests_observe_minimum_idle_gaps(stove_server):
-    stove_server.delay = 0.025
-    async with PelletStove(stove_server.host) as stove, asyncio.timeout(5):
+async def test_requests_observe_minimum_idle_gaps(ram_eep_server):
+    ram_eep_server.delay = 0.025
+    async with PelletStove(ram_eep_server.host) as stove, asyncio.timeout(5):
         await stove.async_read(r.POWER_STATE)
         await stove.async_write(r.TARGET_TEMPERATURE, 24)
         await stove.async_toggle_power()
         await stove.async_read(r.POWER_STATE)
 
-    timings = stove_server.timings
+    timings = ram_eep_server.timings
     assert [key for key, _, _ in timings] == ["020", "002", "020", "022", "020"]
     for (_, _, end), (_, start, _), gap in zip(
         timings[:-1], timings[1:], (0.1, 0.15, 0.1, 0.15), strict=True
@@ -106,14 +106,14 @@ async def test_requests_observe_minimum_idle_gaps(stove_server):
     ids=["power", "write", "fan"],
 )
 async def test_concurrent_read_cannot_interleave_with_command(
-    stove_server, command, args, expected
+    ram_eep_server, command, args, expected
 ):
-    stove_server.power_state = PowerState.OFF
+    ram_eep_server.power_state = PowerState.OFF
     command_started = asyncio.Event()
     read_started = asyncio.Event()
 
     async def respond(request, data):
-        if len(stove_server.requests) == 1:
+        if len(ram_eep_server.requests) == 1:
             command_started.set()
             await read_started.wait()
         return None
@@ -123,17 +123,17 @@ async def test_concurrent_read_cannot_interleave_with_command(
         read_started.set()
         await stove.async_read(r.TOTAL_HOURS)
 
-    stove_server.responder = respond
+    ram_eep_server.responder = respond
     # The profile is given so that no detection read precedes the command.
-    stove = PelletStove(stove_server.host, profile="ram_eep_micronova")
+    stove = PelletStove(ram_eep_server.host, profile="ram_eep_micronova")
     async with stove, asyncio.timeout(5):
         await asyncio.gather(command(stove, *args), concurrent_read(stove))
-    assert keys(stove_server) == [*expected, ("020", "5")]
+    assert keys(ram_eep_server) == [*expected, ("020", "5")]
 
 
-async def test_off_state_zeroes_stale_values(stove_server):
-    stove_server.power_state = PowerState.OFF
-    async with PelletStove(stove_server.host) as stove:
+async def test_off_state_zeroes_stale_values(ram_eep_server):
+    ram_eep_server.power_state = PowerState.OFF
+    async with PelletStove(ram_eep_server.host) as stove:
         state = await stove.async_get_state(include_diagnostics=False)
     assert (state.current_power, state.flue_temperature, state.fan_speed) == (0, 0, 0)
     assert state.air_temperature == 21.5
@@ -142,11 +142,11 @@ async def test_off_state_zeroes_stale_values(stove_server):
 
 @pytest.mark.parametrize("state", range(10))
 @pytest.mark.parametrize("on", [True, False])
-async def test_absolute_power_only_toggles_when_needed(stove_server, state, on):
-    stove_server.power_state = state
+async def test_absolute_power_only_toggles_when_needed(ram_eep_server, state, on):
+    ram_eep_server.power_state = state
     blocked = state in {6, 7, 8, 9}
     should_toggle = not blocked and ((state in {1, 2, 3, 4, 5}) != on)
-    async with PelletStove(stove_server.host) as stove:
+    async with PelletStove(ram_eep_server.host) as stove:
         outcome = await stove.async_set_power(on)
     assert outcome.state == state
     assert outcome.result == (
@@ -156,26 +156,28 @@ async def test_absolute_power_only_toggles_when_needed(stove_server, state, on):
         if should_toggle
         else PowerResult.UNCHANGED
     )
-    assert len(stove_server.requests) == 1 + should_toggle
+    assert len(ram_eep_server.requests) == 1 + should_toggle
     if should_toggle:
-        assert stove_server.requests[-1] == {"key": "022"}
+        assert ram_eep_server.requests[-1] == {"key": "022"}
 
 
 @pytest.mark.parametrize(
     "which,value,expected", [("fan2", "4", 100), ("fan3", "1", 18)]
 )
-async def test_fan_write_preserves_other_channel(stove_server, which, value, expected):
-    stove_server.set_register(126, 98)
-    async with PelletStove(stove_server.host) as stove:
+async def test_fan_write_preserves_other_channel(
+    ram_eep_server, which, value, expected
+):
+    ram_eep_server.set_register(126, 98)
+    async with PelletStove(ram_eep_server.host) as stove:
         await stove.async_set_fan_regulation(which, value)
-    assert writes(stove_server) == [
+    assert writes(ram_eep_server) == [
         {"key": "002", "memory": "1", "regId": "126", "value": str(expected)}
     ]
 
 
-async def test_simultaneous_fan_writes_preserve_both_channels(stove_server):
-    stove_server.set_register(126, 98)
-    async with PelletStove(stove_server.host) as stove:
+async def test_simultaneous_fan_writes_preserve_both_channels(ram_eep_server):
+    ram_eep_server.set_register(126, 98)
+    async with PelletStove(ram_eep_server.host) as stove:
         await asyncio.gather(
             stove.async_set_fan_regulation("fan2", "4"),
             stove.async_set_fan_regulation("fan3", "1"),
@@ -194,16 +196,16 @@ async def test_simultaneous_fan_writes_preserve_both_channels(stove_server):
         '{"ram": [[0, 1, "bad"]]}',
     ],
 )
-async def test_bad_responses_are_typed_errors(stove_server, body):
-    stove_server.body = body
-    async with PelletStove(stove_server.host) as stove:
+async def test_bad_responses_are_typed_errors(ram_eep_server, body):
+    ram_eep_server.body = body
+    async with PelletStove(ram_eep_server.host) as stove:
         with pytest.raises(PelletStoveResponseError):
             await stove.async_read(r.AIR_TEMPERATURE)
 
 
-async def test_transport_errors(stove_server):
-    stove_server.delay = 0.5
-    async with PelletStove(stove_server.host, timeout=0.1) as stove:
+async def test_transport_errors(ram_eep_server):
+    ram_eep_server.delay = 0.5
+    async with PelletStove(ram_eep_server.host, timeout=0.1) as stove:
         with pytest.raises(PelletStoveConnectionError):
             await stove.async_read(r.AIR_TEMPERATURE)
     with socket.socket() as sock:
@@ -214,17 +216,17 @@ async def test_transport_errors(stove_server):
             await stove.async_read(r.AIR_TEMPERATURE)
 
 
-async def test_missing_counter_high_byte_is_rejected(stove_server):
-    stove_server.body = '{"eep": [[1, 234, 1]], "ram": []}'
-    async with PelletStove(stove_server.host) as stove:
+async def test_missing_counter_high_byte_is_rejected(ram_eep_server):
+    ram_eep_server.body = '{"eep": [[1, 234, 1]], "ram": []}'
+    async with PelletStove(ram_eep_server.host) as stove:
         with pytest.raises(PelletStoveResponseError):
             await stove.async_read(r.TOTAL_HOURS)
 
 
 @pytest.mark.parametrize("operation", ["write", "toggle"])
-async def test_device_rejection(stove_server, operation):
-    stove_server.body = '{"result": false}'
-    async with PelletStove(stove_server.host, dialect="ram_eep") as stove:
+async def test_device_rejection(ram_eep_server, operation):
+    ram_eep_server.body = '{"result": false}'
+    async with PelletStove(ram_eep_server.host, dialect="ram_eep") as stove:
         with pytest.raises(PelletStoveRejectedError):
             if operation == "write":
                 await stove.async_write(r.POWER_LEVEL, 3)
@@ -232,9 +234,9 @@ async def test_device_rejection(stove_server, operation):
                 await stove.async_toggle_power()
 
 
-async def test_injected_session_remains_open(stove_server):
+async def test_injected_session_remains_open(ram_eep_server):
     async with aiohttp.ClientSession() as session:
-        async with PelletStove(stove_server.host, session=session) as stove:
+        async with PelletStove(ram_eep_server.host, session=session) as stove:
             assert await stove.async_read(r.TARGET_TEMPERATURE) == 23
         assert not session.closed
 
@@ -242,12 +244,12 @@ async def test_injected_session_remains_open(stove_server):
 @pytest.mark.parametrize(
     "register,value,raw", [(r.TARGET_TEMPERATURE, 24, 24), (r.STANDBY_MODE, False, 0)]
 )
-async def test_write_returns_confirmed_readback(stove_server, register, value, raw):
-    async with PelletStove(stove_server.host, dialect="ram_eep") as stove:
+async def test_write_returns_confirmed_readback(ram_eep_server, register, value, raw):
+    async with PelletStove(ram_eep_server.host, dialect="ram_eep") as stove:
         assert await stove.async_write(register, value) == value
     # A fresh client first reads category 2 to recognise the board.
-    assert stove_server.requests[0] == {"key": "020", "category": "2"}
-    assert writes(stove_server) == [
+    assert ram_eep_server.requests[0] == {"key": "020", "category": "2"}
+    assert writes(ram_eep_server) == [
         {
             "key": "002",
             "memory": "0" if register.memory == "ram" else "1",
@@ -258,27 +260,27 @@ async def test_write_returns_confirmed_readback(stove_server, register, value, r
 
 
 async def test_concurrent_power_commands_serialise_when_readback_is_immediate(
-    stove_server,
+    ram_eep_server,
 ):
     # The real stove keeps the old state for a minute or more after a toggle;
     # here the state changes at once, and a single toggle must still be sent.
-    stove_server.power_state = PowerState.OFF
+    ram_eep_server.power_state = PowerState.OFF
 
     async def respond(request, data):
         if data.get("key") == "022":
-            stove_server.power_state = PowerState.LIGHTING
+            ram_eep_server.power_state = PowerState.LIGHTING
         return None
 
-    stove_server.responder = respond
-    async with PelletStove(stove_server.host) as stove:
+    ram_eep_server.responder = respond
+    async with PelletStove(ram_eep_server.host) as stove:
         await asyncio.gather(stove.async_set_power(True), stove.async_set_power(True))
-    assert sum(req.get("key") == "022" for req in stove_server.requests) == 1
+    assert sum(req.get("key") == "022" for req in ram_eep_server.requests) == 1
 
 
 @pytest.mark.parametrize("status", [404, 500, 503])
-async def test_http_status_failure_is_a_response_error(stove_server, status):
-    stove_server.status = status
-    async with PelletStove(stove_server.host) as stove:
+async def test_http_status_failure_is_a_response_error(ram_eep_server, status):
+    ram_eep_server.status = status
+    async with PelletStove(ram_eep_server.host) as stove:
         with pytest.raises(PelletStoveResponseError, match=str(status)) as err:
             await stove.async_read(r.POWER_STATE)
     assert not isinstance(err.value, PelletStoveConnectionError)
@@ -286,12 +288,12 @@ async def test_http_status_failure_is_a_response_error(stove_server, status):
 
 @pytest.mark.parametrize("raw", [-1, 10, 42])
 @pytest.mark.parametrize("on", [False, True])
-async def test_unknown_power_state_never_auto_toggles(stove_server, raw, on):
-    stove_server.power_state = raw
-    async with PelletStove(stove_server.host) as stove:
+async def test_unknown_power_state_never_auto_toggles(ram_eep_server, raw, on):
+    ram_eep_server.power_state = raw
+    async with PelletStove(ram_eep_server.host) as stove:
         outcome = await stove.async_set_power(on)
     assert outcome.result == PowerResult.BLOCKED
-    assert len(stove_server.requests) == 1
+    assert len(ram_eep_server.requests) == 1
 
 
 @pytest.mark.parametrize(
@@ -302,9 +304,9 @@ def test_invalid_host_is_rejected(host):
         PelletStove(host)
 
 
-async def test_unknown_power_state_preserves_poll(stove_server):
-    stove_server.power_state = 42
-    async with PelletStove(stove_server.host) as stove:
+async def test_unknown_power_state_preserves_poll(ram_eep_server):
+    ram_eep_server.power_state = 42
+    async with PelletStove(ram_eep_server.host) as stove:
         state = await stove.async_get_state(include_diagnostics=False)
     assert state.power_state.label == "unknown_42"
     assert not state.power_state.is_on
@@ -315,9 +317,9 @@ async def test_unknown_power_state_preserves_poll(stove_server):
 @pytest.mark.parametrize(
     "raw,fan2,fan3", [(103, None, "auto"), (114, "2", None), (119, None, None)]
 )
-async def test_unknown_fan_channels_preserve_poll(stove_server, raw, fan2, fan3):
-    stove_server.set_register(126, raw)
-    async with PelletStove(stove_server.host) as stove:
+async def test_unknown_fan_channels_preserve_poll(ram_eep_server, raw, fan2, fan3):
+    ram_eep_server.set_register(126, raw)
+    async with PelletStove(ram_eep_server.host) as stove:
         state = await stove.async_get_state(include_diagnostics=False)
     assert state.fan2_regulation == fan2
     assert state.fan3_regulation == fan3
@@ -325,21 +327,21 @@ async def test_unknown_fan_channels_preserve_poll(stove_server, raw, fan2, fan3)
     assert state.air_temperature == 21.5
 
 
-async def test_nonzero_boolean_preserves_poll(stove_server):
-    stove_server.set_register(78, 2)
-    async with PelletStove(stove_server.host) as stove:
+async def test_nonzero_boolean_preserves_poll(ram_eep_server):
+    ram_eep_server.set_register(78, 2)
+    async with PelletStove(ram_eep_server.host) as stove:
         state = await stove.async_get_state(include_diagnostics=False)
     assert state.buzzer is True
     assert state.air_temperature == 21.5
 
 
 @pytest.mark.parametrize("which,raw", [("fan2", 114), ("fan3", 103)])
-async def test_fan_write_rejects_unknown_other_channel(stove_server, which, raw):
-    stove_server.set_register(126, raw)
-    async with PelletStove(stove_server.host) as stove:
+async def test_fan_write_rejects_unknown_other_channel(ram_eep_server, which, raw):
+    ram_eep_server.set_register(126, raw)
+    async with PelletStove(ram_eep_server.host) as stove:
         with pytest.raises(PelletStoveValueError):
             await stove.async_set_fan_regulation(which, "4")
-    assert writes(stove_server) == []
+    assert writes(ram_eep_server) == []
 
 
 def _toggle_reply(kind):
@@ -356,23 +358,23 @@ def _toggle_reply(kind):
 
 
 @pytest.mark.parametrize("kind", ["drop", "not json", '{"ok": 1}', "status"])
-async def test_lost_toggle_acknowledgement_is_unknown_outcome(stove_server, kind):
-    stove_server.power_state = PowerState.OFF
-    stove_server.responder = _toggle_reply(kind)
-    async with PelletStove(stove_server.host) as stove:
+async def test_lost_toggle_acknowledgement_is_unknown_outcome(ram_eep_server, kind):
+    ram_eep_server.power_state = PowerState.OFF
+    ram_eep_server.responder = _toggle_reply(kind)
+    async with PelletStove(ram_eep_server.host) as stove:
         with pytest.raises(PelletStovePowerOutcomeUnknownError):
             await stove.async_set_power(True)
 
 
-async def test_failed_power_read_sends_no_toggle(stove_server):
+async def test_failed_power_read_sends_no_toggle(ram_eep_server):
     async def respond(request, data):
-        return stove_server.drop(request)
+        return ram_eep_server.drop(request)
 
-    stove_server.responder = respond
-    async with PelletStove(stove_server.host) as stove:
+    ram_eep_server.responder = respond
+    async with PelletStove(ram_eep_server.host) as stove:
         with pytest.raises(PelletStoveConnectionError):
             await stove.async_set_power(True)
-    assert len(stove_server.requests) == 1
+    assert len(ram_eep_server.requests) == 1
 
 
 @pytest.mark.parametrize(
@@ -384,15 +386,15 @@ async def test_failed_power_read_sends_no_toggle(stove_server):
     ],
     ids=["stray-http-response", "whitespace", "second-document"],
 )
-async def test_trailing_data_after_json_is_ignored(stove_server, trailing):
-    stove_server.trailing_data = trailing
-    async with PelletStove(stove_server.host) as stove:
+async def test_trailing_data_after_json_is_ignored(ram_eep_server, trailing):
+    ram_eep_server.trailing_data = trailing
+    async with PelletStove(ram_eep_server.host) as stove:
         assert await stove.async_read(r.TARGET_TEMPERATURE) == 23
 
 
-async def test_trailing_data_after_toggle_acknowledgement_is_ignored(stove_server):
-    stove_server.power_state = PowerState.OFF
-    stove_server.toggle_body = '{"result":true}HTTP/1.1 200 OK\r\n'
-    async with PelletStove(stove_server.host) as stove:
+async def test_trailing_data_after_toggle_acknowledgement_is_ignored(ram_eep_server):
+    ram_eep_server.power_state = PowerState.OFF
+    ram_eep_server.toggle_body = '{"result":true}HTTP/1.1 200 OK\r\n'
+    async with PelletStove(ram_eep_server.host) as stove:
         outcome = await stove.async_set_power(True)
     assert outcome.result == PowerResult.TOGGLED

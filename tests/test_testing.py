@@ -2,15 +2,15 @@
 
 import asyncio
 
+import aiohttp
 import pytest
 
 from aiowinet import (
     PelletStove,
-    PelletStoveRejectedError,
     PelletStoveResponseError,
     PowerState,
 )
-from aiowinet.testing import FakeParamsStove, FakeRamEepStove
+from aiowinet.testing import FAKE_MODULES, FakeParamsStove, FakeRamEepStove
 
 
 @pytest.mark.parametrize(
@@ -58,10 +58,45 @@ async def test_writes_change_the_fake(fake_class):
 
 
 async def test_unknown_request_is_rejected():
-    async with FakeParamsStove() as fake, PelletStove(fake.host) as stove:
-        stove_post = stove._post_unlocked
-        with pytest.raises(PelletStoveRejectedError):
-            await stove_post("/ajax/get-registers", {"key": "999"})
+    async with FakeParamsStove() as fake, aiohttp.ClientSession() as session:
+        url = f"http://{fake.host}/ajax/get-registers"
+        async with session.post(url, data={"key": "999"}) as response:
+            assert await response.json() == {"result": False}
+
+
+def test_set_register_refuses_what_the_module_does_not_serve():
+    params, ram_eep = FakeParamsStove(), FakeRamEepStove()
+    with pytest.raises(ValueError, match="No 'eep' memory"):
+        params.set_register(2, 4, memory="eep")
+    with pytest.raises(ValueError, match="does not serve param 999"):
+        params.set_register(999, 1)
+    with pytest.raises(ValueError, match="does not serve eep 33"):
+        ram_eep.set_register(33, 4)  # the status is in RAM
+    ram_eep.set_register(33, 0, memory="ram")
+    assert ram_eep.power_state == 0
+
+
+def test_base_fields_are_those_of_each_firmware():
+    # bk is part of the signature of params_model1; authLevel is absent from
+    # the published capture of firmware 0.79.
+    fields = {
+        name: FAKE_MODULES[name].build().registers_answer(2).keys()
+        for name in FAKE_MODULES
+        if name.startswith("params_")
+    }
+    assert {name for name, keys in fields.items() if "bk" in keys} == {"params_model1"}
+    assert {name for name, keys in fields.items() if "authLevel" not in keys} == {
+        "params_model0"
+    }
+
+
+@pytest.mark.parametrize("name", FAKE_MODULES)
+def test_fakes_do_not_share_their_data(name):
+    changed, other = FAKE_MODULES[name].build(), FAKE_MODULES[name].build()
+    before = other.registers_answer(2)
+    changed.power_state = 6
+    assert other.registers_answer(2) == before
+    assert FAKE_MODULES[name].build().registers_answer(2) == before
 
 
 async def test_concurrency_is_measured():

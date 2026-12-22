@@ -18,22 +18,22 @@ from aiowinet.dialects import DIALECTS
 from aiowinet.dialects.base import RegisterKey
 
 
-async def test_dialect_is_detected_on_first_read(stove_server):
-    async with PelletStove(stove_server.host) as stove:
+async def test_dialect_is_detected_on_first_read(ram_eep_server):
+    async with PelletStove(ram_eep_server.host) as stove:
         assert stove.dialect is None
         await stove.async_read(r.POWER_STATE)
         assert stove.dialect == "ram_eep"
 
 
-async def test_detection_read_is_reused_by_get_state(stove_server):
-    async with PelletStove(stove_server.host) as stove:
+async def test_detection_read_is_reused_by_get_state(ram_eep_server):
+    async with PelletStove(ram_eep_server.host) as stove:
         await stove.async_get_state()
-    assert [req["category"] for req in stove_server.requests] == ["2", "11", "5"]
+    assert [req["category"] for req in ram_eep_server.requests] == ["2", "11", "5"]
 
 
-async def test_unknown_answer_format(stove_server):
-    stove_server.body = '{"something": 1}'
-    async with PelletStove(stove_server.host) as stove:
+async def test_unknown_answer_format(ram_eep_server):
+    ram_eep_server.body = '{"something": 1}'
+    async with PelletStove(ram_eep_server.host) as stove:
         with pytest.raises(PelletStoveUnsupportedDialectError, match="Unknown"):
             await stove.async_read(r.POWER_STATE)
 
@@ -102,10 +102,10 @@ class _ToyDialect:
         )
 
 
-async def test_a_new_dialect_plugs_in(stove_server, monkeypatch):
+async def test_a_new_dialect_plugs_in(ram_eep_server, monkeypatch):
     monkeypatch.setitem(DIALECTS, "toy", _ToyDialect())
-    stove_server.body = '{"toy": [[0, 4]]}'
-    async with PelletStove(stove_server.host) as stove:
+    ram_eep_server.body = '{"toy": [[0, 4]]}'
+    async with PelletStove(ram_eep_server.host) as stove:
         state = await stove.async_get_state()
         assert stove.dialect == "toy"
         assert stove.profile == _TOY_PROFILE
@@ -133,8 +133,8 @@ def test_alarm_is_neither_on_nor_off(state, is_on, is_off, is_alarm):
     assert (state.is_on, state.is_off, state.is_alarm) == (is_on, is_off, is_alarm)
 
 
-async def test_target_temperature_is_a_float(stove_server):
-    async with PelletStove(stove_server.host) as stove:
+async def test_target_temperature_is_a_float(ram_eep_server):
+    async with PelletStove(ram_eep_server.host) as stove:
         state = await stove.async_get_state(include_diagnostics=False)
     assert isinstance(state.target_temperature, float)
     assert state.target_temperature == 23.0

@@ -5,7 +5,8 @@ import pytest
 
 from aiowinet import PelletStove, PelletStoveValueError, PowerResult, PowerState
 from aiowinet.profiles.micronova import is_model5_air_board
-from aiowinet.testing import PARAMS_017_FIELDS, PARAMS_017_FRAMES, FakeParams017Stove
+from aiowinet.testing import FakeParams017Stove
+from aiowinet.testing.captures import PARAMS_017_FIELDS, PARAMS_017_FRAMES
 
 
 @pytest.fixture

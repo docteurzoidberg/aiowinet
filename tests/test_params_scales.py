@@ -11,7 +11,7 @@ async def test_firmware_042_keeps_the_profile_scales(params_server):
     async with PelletStove(params_server.host) as stove:
         state = await stove.async_get_state()
         assert stove.profile is PROFILES["params_model1"]
-    assert (state.air_temperature, state.target_temperature) == (19.5, 20.5)
+    assert (state.air_temperature, state.target_temperature) == (21.0, 21.0)
     # No key=019 or other extra request.
     assert [req["key"] for req in params_server.requests] == ["020", "020"]
 
@@ -48,7 +48,7 @@ async def test_invalid_scales_are_ignored(params_server, bad):
     async with PelletStove(params_server.host) as stove:
         state = await stove.async_get_state()
         assert stove.profile is PROFILES["params_generic"]
-    assert state.target_temperature == 20.5
+    assert state.target_temperature == 21.0
 
 
 @pytest.mark.parametrize("custom", [12, 65535])

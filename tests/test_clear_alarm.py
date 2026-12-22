@@ -55,12 +55,12 @@ async def test_set_power_still_refuses_alarms(params_server):
     assert toggles(params_server) == []
 
 
-async def test_unknown_in_ram_eep_dialect(stove_server):
-    stove_server.power_state = PowerState.ALARM
-    async with PelletStove(stove_server.host) as stove:
+async def test_unknown_in_ram_eep_dialect(ram_eep_server):
+    ram_eep_server.power_state = PowerState.ALARM
+    async with PelletStove(ram_eep_server.host) as stove:
         with pytest.raises(PelletStoveUnsupportedError):
             await stove.async_clear_alarm()
-    assert toggles(stove_server) == []
+    assert toggles(ram_eep_server) == []
 
 
 async def test_rejected_clear_drops_the_guard(params_server):

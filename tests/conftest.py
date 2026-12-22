@@ -8,7 +8,7 @@ from aiowinet.testing import (
 
 
 @pytest.fixture
-async def stove_server():
+async def ram_eep_server():
     async with FakeRamEepStove() as fake:
         yield fake
 
