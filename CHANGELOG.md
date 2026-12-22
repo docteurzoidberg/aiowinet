@@ -52,6 +52,14 @@ All notable changes to this project are documented here. The format follows
   it reads. Its standard output is plain ASCII, for Windows consoles.
   `async_report` raises `PelletStoveConnectionError` in that case.
 
+### Documentation
+
+- README: a table of the fields of `StoveState`, and full links, which also work on
+  the PyPI page.
+- An issue form for a new stove, or for a value read wrong.
+- A profile is "verified" only once a running stove was read right and a write of
+  each kind was confirmed by its owner.
+
 ## [0.4.1] - 2026-12-23
 
 A safety release: reports made to be shared no longer carry private details,

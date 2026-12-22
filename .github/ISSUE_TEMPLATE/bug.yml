@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible problem with aiowinet.
+description: Report a reproducible problem with aiowinet. For a stove it does not know or reads wrong, use "New stove".
 body:
   - type: input
     id: versions

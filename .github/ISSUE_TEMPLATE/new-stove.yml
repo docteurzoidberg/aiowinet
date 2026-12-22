@@ -1,0 +1,62 @@
+name: New stove or wrong value
+description: Help support a stove the library does not know yet, or reads wrong.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please make a report first, with aiowinet 0.4.1 or later. It only reads the module: it never sends a command to the stove.
+
+        ```sh
+        pip install -U "aiowinet>=0.4.1"
+        python -m aiowinet report <address of the stove> -o winet-report.json
+        ```
+  - type: input
+    id: stove
+    attributes:
+      label: Brand and model of the stove
+      description: As on its label or in its manual. Leave the serial number out.
+    validations:
+      required: true
+  - type: dropdown
+    id: state
+    attributes:
+      label: State of the stove during the report
+      options:
+        - "Off"
+        - Lighting
+        - Heating
+        - Final cleaning or shutting down
+        - Stand-by
+        - In alarm
+        - I do not know
+    validations:
+      required: true
+  - type: textarea
+    id: panel
+    attributes:
+      label: What the panel or the remote showed at that time
+      description: >-
+        Room temperature, set point, power, fan, alarm: these are what tells which register is which.
+      placeholder: "Room 21.5 °C, set point 20 °C, power 3"
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: >-
+        Drag winet-report.json here. A second report taken in another state (off, then heating) helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: A value the library reads wrong, the buttons of the stove's own application, another integration that works...
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Before you post
+      options:
+        - label: I read the file, and it holds no password, network name or address.
+          required: true
