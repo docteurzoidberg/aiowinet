@@ -61,6 +61,13 @@ _WRITE_GAP = 0.15
 # Category read first to recognise the dialect: every dialect serves it. The board
 # is then recognised from the ``detection_category`` of the dialect.
 _DIALECT_CATEGORY = 2
+# Before a write or a power command, the board is recognised again when its last
+# answer is older than this (seconds): after an update, a module may answer with
+# other scales or registers.
+_RECOGNITION_MAX_AGE = 60.0
+# How many times an operation starts again when the board changes under it: one
+# odd answer takes three (the odd one, the good one, its confirmation).
+_RECOGNITION_ATTEMPTS = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,8 +102,14 @@ class PelletStove:
         self._dialect: Dialect | None = None
         self._profile: Profile | None = None
         # A profile passed by the caller is kept; otherwise one is chosen from
-        # the register answers, even when the dialect is forced.
-        self._profile_chosen = profile is not None
+        # the register answers, even when the dialect is forced, and checked
+        # again at each answer for the detection category.
+        self._profile_fixed = profile is not None
+        # When the board was last recognised, in event loop time.
+        self._recognised_at: float | None = None
+        # The board changed to a writable profile, on the word of one answer only:
+        # nothing is written until a second one agrees.
+        self._unconfirmed = False
         if isinstance(profile, str):
             if profile not in PROFILES:
                 raise PelletStoveValueError(f"Unknown profile: {profile}")
@@ -192,13 +205,10 @@ class PelletStove:
             key: payload[key] for key in ("model", "name", "signal") if key in payload
         }
         self._dialect = dialect
-        if not self._profile_chosen and category == dialect.detection_category:
-            # Any other category leaves the choice open.
-            self._profile = dialect.select_profile(payload)
-            self._profile_chosen = True
-            _LOGGER.debug(
-                "Stove registers read with the %s profile", self._profile.name
-            )
+        if not self._profile_fixed and category == dialect.detection_category:
+            # An answer without any register says nothing about a known board.
+            if raw or self._recognised_at is None:
+                self._recognise(dialect, payload)
         profile = self._profile
         if profile is None:
             return raw
@@ -216,21 +226,70 @@ class PelletStove:
                 return dialect
         raise PelletStoveUnsupportedDialectError("Unknown stove answer format")
 
+    def _recognise(self, dialect: Dialect, payload: dict[str, object]) -> None:
+        """Choose the profile, or check that it still is the right one.
+
+        One answer is enough to choose the first profile, and to stop writing to a
+        board that changed; two are needed to write to it again.
+        """
+        found = dialect.select_profile(payload)
+        first = self._recognised_at is None
+        self._recognised_at = self._now()
+        known = self._profile
+        if first:
+            _LOGGER.debug("Stove registers read with the %s profile", found.name)
+        elif found == known:
+            if self._unconfirmed:
+                _LOGGER.info("Stove board confirmed: %s profile", found.name)
+            self._unconfirmed = False
+            return
+        else:
+            assert known is not None  # set by the first answer
+            _LOGGER.warning(
+                "The stove board does not answer as before (module update?): read"
+                " with the %s profile%s instead of %s",
+                found.name,
+                " and other scales" if found.name == known.name else "",
+                known.name,
+            )
+            self._unconfirmed = found.writable
+        self._profile = found
+        if found.name == dialect.fallback.name and not found.writable:
+            _LOGGER.warning(
+                "Stove board not recognised (module model %r, customisation code"
+                " %r): read only, with the %s profile; values may be wrong. Please"
+                " report the module answers (python -m aiowinet report)",
+                payload.get("model"),
+                payload.get("custom", payload.get("ccode")),
+                found.name,
+            )
+
     async def _dialect_unlocked(
-        self,
+        self, *, writing: bool = False
     ) -> tuple[Dialect, Profile, dict[int, dict[RegisterKey, int]]]:
-        """Return the dialect and profile, and the categories read to find them."""
+        """Return the dialect and profile, and the categories read to find them.
+
+        ``writing``: something is about to be sent for this board, so it must have
+        been recognised recently.
+        """
         fetched: dict[int, dict[RegisterKey, int]] = {}
         if self._dialect is None:
             fetched[_DIALECT_CATEGORY] = await self._fetch_category_unlocked(
                 _DIALECT_CATEGORY
             )
         assert self._dialect is not None
-        if not self._profile_chosen:
+        if self._needs_recognition(writing):
             category = self._dialect.detection_category
             fetched[category] = await self._fetch_category_unlocked(category)
         assert self._profile is not None
         return self._dialect, self._profile, fetched
+
+    def _needs_recognition(self, writing: bool) -> bool:
+        if self._profile_fixed:
+            return False
+        if self._recognised_at is None or self._unconfirmed:
+            return True
+        return writing and self._now() - self._recognised_at > _RECOGNITION_MAX_AGE
 
     @property
     def dialect(self) -> str | None:
@@ -260,7 +319,12 @@ class PelletStove:
 
     @property
     def profile(self) -> Profile | None:
-        """Profile the stove is read with, or None before the first read."""
+        """Profile the stove is read with, or None before the first read.
+
+        It may change later: unless it was given by the caller, the board is
+        recognised again at each state read, since a module update may change its
+        answers. Do not keep its registers from one read to the next.
+        """
         return self._profile
 
     def _observe_power_state(self, state: StoveStatus) -> None:
@@ -329,7 +393,15 @@ class PelletStove:
         )
 
     @staticmethod
-    def _require_writable(profile: Profile) -> None:
+    def _board_changed(what: str) -> PelletStoveResponseError:
+        return PelletStoveResponseError(
+            f"{what}: the stove board does not answer as before (module update?);"
+            " read the stove again"
+        )
+
+    def _require_writable(self, profile: Profile) -> None:
+        if self._unconfirmed:
+            raise self._board_changed("Nothing sent")
         if not profile.writable:
             raise PelletStoveUnsupportedError(
                 f"The {profile.name} profile only reads: the stove board is not"
@@ -337,16 +409,23 @@ class PelletStove:
                 " choose one)"
             )
 
-    async def _write_unlocked(self, reg: Register, value: Value) -> Value:
+    async def _write_unlocked(
+        self, reg: Register, value: Value, chosen_for: Profile | None = None
+    ) -> Value:
+        """Write a register; ``chosen_for``: the profile it was taken from."""
         raw = encode(reg, value)
-        dialect, profile, _ = await self._dialect_unlocked()
+        dialect, profile, _ = await self._dialect_unlocked(writing=True)
         self._require_writable(profile)
+        if chosen_for is not None and chosen_for is not profile:
+            raise self._board_changed(f"{reg.name} not written")
         response = await self._post_unlocked(
             PATH_SET_REGISTER, dialect.write_request(reg, raw)
         )
         if response.get("result") is not True:
             raise PelletStoveResponseError("Write was not acknowledged")
         readback = await self._read_unlocked(reg)
+        if self._profile is not profile:
+            raise self._board_changed(f"{reg.name} was written, but cannot be checked")
         if readback is None:
             raise PelletStoveResponseError(
                 f"{reg.name} was written, but the stove board does not report it"
@@ -380,7 +459,7 @@ class PelletStove:
         return PATH_GET_REGISTERS, dict(power.request)
 
     async def _toggle_unlocked(self) -> bool:
-        _, profile, _ = await self._dialect_unlocked()
+        _, profile, _ = await self._dialect_unlocked(writing=True)
         self._require_writable(profile)
         if not isinstance(profile.power, PowerToggle):
             raise PelletStoveUnsupportedError(
@@ -502,8 +581,13 @@ class PelletStove:
     async def _read_power_state_unlocked(
         self,
     ) -> tuple[Dialect, Profile, StoveStatus]:
-        dialect, profile, fetched = await self._dialect_unlocked()
-        return dialect, profile, await self._status_unlocked(profile, fetched)
+        """The status, read with the profile of the board that answered it."""
+        for _ in range(_RECOGNITION_ATTEMPTS):
+            dialect, profile, fetched = await self._dialect_unlocked(writing=True)
+            status = await self._status_unlocked(profile, fetched)
+            if self._profile is profile and not self._unconfirmed:
+                return dialect, profile, status
+        raise self._board_changed("Nothing sent")
 
     async def _status_unlocked(
         self, profile: Profile, fetched: dict[int, dict[RegisterKey, int]]
@@ -566,7 +650,7 @@ class PelletStove:
         if which not in ("fan2", "fan3"):
             raise PelletStoveValueError("Unknown fan channel")
         async with self._request_lock:
-            _, profile, _ = await self._dialect_unlocked()
+            _, profile, _ = await self._dialect_unlocked(writing=True)
             reg = profile.fan_regulation
             if reg is None:
                 raise PelletStoveUnsupportedError(
@@ -578,19 +662,19 @@ class PelletStove:
             fan3 = selected if which == "fan3" else fan3
             if fan2 is None or fan3 is None:
                 raise PelletStoveValueError("Cannot preserve unknown fan regulation")
-            await self._write_unlocked(reg, pack_fans(fan2, fan3))
+            await self._write_unlocked(reg, pack_fans(fan2, fan3), profile)
 
     async def _write_dialect_register(
         self, pick: Callable[[Profile], Register | None], what: str, value: Value
     ) -> Value:
         async with self._request_lock:
-            _, profile, _ = await self._dialect_unlocked()
+            _, profile, _ = await self._dialect_unlocked(writing=True)
             reg = pick(profile)
             if reg is None:
                 raise PelletStoveUnsupportedError(
                     f"{what} does not exist in the {profile.name} profile"
                 )
-            return await self._write_unlocked(reg, value)
+            return await self._write_unlocked(reg, value, profile)
 
     async def async_set_target_temperature(self, value: float) -> float:
         """Set the room temperature set point and return the readback."""
@@ -608,7 +692,7 @@ class PelletStove:
         ``PelletStoveUnsupportedError`` unless the stove is starting or on.
         """
         async with self._request_lock:
-            _, profile, fetched = await self._dialect_unlocked()
+            _, profile, fetched = await self._dialect_unlocked(writing=True)
             self._require_writable(profile)
             if profile.power_level_may_light:
                 encode(profile.power_level, level)  # refuse a bad level first
@@ -618,7 +702,7 @@ class PelletStove:
                         f"Power level not sent: with the {profile.name} profile it"
                         f" could light the stove, which is not on ({status.label})"
                     )
-            return int(await self._write_unlocked(profile.power_level, level))
+            return int(await self._write_unlocked(profile.power_level, level, profile))
 
     async def async_set_room_fan(self, percent: int) -> int:
         """Set the room fan in percent and return the readback.
@@ -692,16 +776,38 @@ class PelletStove:
         category of the status is read last, so that the status is as fresh
         as possible: modules refresh from the stove board the categories they are
         asked for, and may serve stale values for the others. The first call
-        reuses the category read to recognise the board (category 2) instead of
-        reading it again.
+        reuses the category read to recognise the board instead of reading it
+        again.
+
+        The board is recognised again from the answers, without any other request
+        while they stay the same. When they changed (a module update, or one odd
+        answer), the state is read again with the right profile.
         """
-        async with self._request_lock:
-            _, profile, fetched = await self._dialect_unlocked()
+        for _ in range(_RECOGNITION_ATTEMPTS):
+            async with self._request_lock:
+                _, profile, fetched = await self._dialect_unlocked()
+            try:
+                values = await self._read_state_registers(
+                    profile, fetched, include_diagnostics
+                )
+            except PelletStoveResponseError:
+                if self._profile is profile:
+                    raise
+                continue  # the registers of a board that changed
+            if self._profile is profile:
+                return build_state(profile, values)
+        raise self._board_changed("State not read")
+
+    async def _read_state_registers(
+        self,
+        profile: Profile,
+        fetched: dict[int, dict[RegisterKey, int]],
+        include_diagnostics: bool,
+    ) -> dict[str, Value | None]:
         regs = profile.state_registers
         if include_diagnostics:
             regs += profile.diagnostic_registers
         status_category = profile.power_state.category
         # On the first call, the category read to detect the dialect is reused.
         regs = tuple(sorted(regs, key=lambda reg: reg.category == status_category))
-        values = await self._read_many(regs, fetched)
-        return build_state(profile, values)
+        return await self._read_many(regs, fetched)

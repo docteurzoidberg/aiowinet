@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **The board is recognised again while the client lives**, from the answers it
+  already reads. After a module update that changes the scales or the
+  registers, the client used to keep the old profile, and could have written a
+  set point twice too high; it now changes profile at the next read, and
+  before a write or a power command when the last answer is more than a
+  minute old (one more read). Conversely, one odd first answer no longer
+  leaves the stove read only until a new client is made. One answer is enough to
+  stop writing, two that agree are needed to write again. `PelletStove.profile`
+  may therefore change between two reads; a profile given with `profile=` never
+  does.
+
 ## [0.4.1] - 2026-12-23
 
 A safety release: reports made to be shared no longer carry private details,

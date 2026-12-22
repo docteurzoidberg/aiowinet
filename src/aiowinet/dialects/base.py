@@ -1,13 +1,10 @@
 """Interface shared by every dialect."""
 
-import logging
 from collections.abc import Mapping
 from typing import Protocol
 
 from .._profile import Profile
 from .._register import Memory, Register
-
-_LOGGER = logging.getLogger(__name__)
 
 RegisterKey = tuple[Memory, int]
 
@@ -33,7 +30,12 @@ class Dialect(Protocol):
         """Tell whether a get-registers answer is in this dialect."""
 
     def select_profile(self, payload: Mapping[str, object]) -> Profile:
-        """Choose the profile from the answer for ``detection_category``."""
+        """Choose the profile from the answer for ``detection_category``.
+
+        Asked again at every read of that category: a module update may change
+        what the board answers. Two answers of the same board give equal
+        profiles.
+        """
 
     def parse_registers(
         self, payload: Mapping[str, object], category: int
@@ -49,12 +51,4 @@ def recognise(dialect: Dialect, payload: Mapping[str, object]) -> Profile:
     for profile in dialect.profiles:
         if profile.matches is not None and profile.matches(payload):
             return profile
-    _LOGGER.warning(
-        "Stove board not recognised (module model %r, customisation code %r): read"
-        " only, with the %s profile; values may be wrong. Please report the module"
-        " answers (python -m aiowinet report)",
-        payload.get("model"),
-        payload.get("custom", payload.get("ccode")),
-        dialect.fallback.name,
-    )
     return dialect.fallback
