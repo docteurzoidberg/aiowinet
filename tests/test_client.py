@@ -426,3 +426,35 @@ async def test_a_write_needs_an_explicit_acknowledgement(params_server, answer):
         params_server.responder = responder
         with pytest.raises(PelletStoveResponseError, match="not acknowledged"):
             await stove.async_set_power_level(3)
+
+
+@pytest.mark.parametrize("timeout", [0, -1, float("nan")])
+def test_a_timeout_that_never_ends_is_refused(timeout):
+    with pytest.raises(PelletStoveValueError, match="timeout"):
+        PelletStove("192.0.2.1", timeout=timeout)
+
+
+async def test_a_closed_session_is_a_connection_error(params_server):
+    session = aiohttp.ClientSession()
+    stove = PelletStove(params_server.host, session=session)
+    params_server.power_state = PowerState.OFF
+    await stove.async_get_state()
+    await session.close()
+    for call in (stove.async_get_state(), stove.async_set_power(True)):
+        with pytest.raises(PelletStoveConnectionError, match="session is closed"):
+            await call
+    assert stove.pending_power is None
+
+
+async def test_a_session_closed_just_before_a_command_leaves_no_guard(params_server):
+    params_server.power_state = PowerState.OFF
+    session = aiohttp.ClientSession()
+    stove = PelletStove(params_server.host, session=session)
+    task = asyncio.create_task(stove.async_set_power(True))
+    while not params_server.timings:  # noqa: ASYNC110
+        await asyncio.sleep(0.005)
+    await asyncio.sleep(0.03)
+    await session.close()
+    with pytest.raises(PelletStoveConnectionError):
+        await task
+    assert stove.pending_power is None

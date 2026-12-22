@@ -36,6 +36,16 @@ All notable changes to this project are documented here. The format follows
   (`PelletStoveValueError`) before sending anything, and `PelletStove` a profile
   that has one: the number of an EEPROM register was written as the setting that
   has this number on a `params` board.
+- Quarter degrees (Thermorossi) read with two decimals: 20.25 used to read 20.2,
+  a value the library then refused to write back. Scales such as 0.1, which a
+  module may send, are written back as well.
+- The extractor of a Ravelli AIR-RDS board reads 0 when it is stopped in any
+  status, not 250 rpm while lighting.
+- `async_get_module_id` and `async_discover` no longer block the event loop while
+  a host name is looked up.
+- `timeout` must be positive (`PelletStoveValueError`): 0 meant no limit at all.
+- A closed session raises `PelletStoveConnectionError`, not `RuntimeError`.
+- `ram_eep_micronova` says where it comes from: aiopelletstove 1.x, by Voluzi.
 
 ## [0.4.1] - 2026-12-23
 

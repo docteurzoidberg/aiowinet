@@ -103,6 +103,10 @@ class PelletStove:
         self._base_url = base_url(host)
         self._session = session
         self._owns_session = session is None
+        if not timeout > 0:
+            # aiohttp takes 0 for "no limit": a silent module would then hold
+            # every command back.
+            raise PelletStoveValueError("timeout must be positive")
         self._timeout = aiohttp.ClientTimeout(total=timeout)
         self._dialect: Dialect | None = None
         self._profile: Profile | None = None
@@ -165,10 +169,15 @@ class PelletStove:
             self._session = None
 
     async def _wait_for_turn_unlocked(self) -> None:
-        """Leave the module the pause it needs since its last answer."""
+        """Leave the module the pause it needs since its last answer.
+
+        Raises when nothing can be sent: the session of the caller is closed.
+        """
         while (now := self._now()) < self._next_request_at:
             remaining = self._next_request_at - now
             await asyncio.sleep(remaining)
+        if self._session is not None and self._session.closed:
+            raise PelletStoveConnectionError("Nothing sent: the session is closed")
 
     async def _post_unlocked(
         self, path: str, data: dict[str, str]

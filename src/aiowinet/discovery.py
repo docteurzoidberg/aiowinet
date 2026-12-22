@@ -7,7 +7,9 @@ identifier, and find a module again after its IP address changed.
 """
 
 import asyncio
+import ipaddress
 import re
+import socket
 from dataclasses import dataclass
 
 from yarl import URL
@@ -49,6 +51,29 @@ def _ip_of(host: str) -> str:
     parsed = URL(base_url(host)).host
     assert parsed is not None  # base_url refuses a URL without a host
     return parsed
+
+
+async def _resolve(host: str, port: int, wait: float) -> str:
+    """The IPv4 address of a host name, looked up without blocking the loop.
+
+    A name given to a datagram transport is resolved by the socket itself, which
+    stops the whole event loop meanwhile: several seconds for a ``.local`` name.
+    """
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        pass
+    loop = asyncio.get_running_loop()
+    try:
+        found = await asyncio.wait_for(
+            loop.getaddrinfo(host, port, family=socket.AF_INET, type=socket.SOCK_DGRAM),
+            wait,
+        )
+    except (TimeoutError, OSError, UnicodeError) as err:
+        raise PelletStoveConnectionError(f"cannot resolve {host}") from err
+    if not found:
+        raise PelletStoveConnectionError(f"cannot resolve {host}")
+    return str(found[0][4][0])
 
 
 class _Collector(asyncio.DatagramProtocol):
@@ -110,7 +135,8 @@ async def async_discover(
     Listens ``wait`` seconds for answers. ``target`` may be a subnet broadcast
     address (for example ``192.168.1.255``) or a single address.
     """
-    return await _exchange(target, port, wait, broadcast=True, first_only=False)
+    ip = await _resolve(target, port, wait)
+    return await _exchange(ip, port, wait, broadcast=True, first_only=False)
 
 
 async def async_get_module_id(
@@ -124,16 +150,18 @@ async def async_get_module_id(
 
     ``host`` is the address given to ``PelletStove`` (an HTTP port in it is
     ignored). The datagram is sent ``attempts`` times at most, as UDP may lose
-    it. Datagrams that are not discovery answers are ignored. Raises
+    it; a host name is resolved once, in ``wait`` seconds at most. Datagrams
+    that are not discovery answers are ignored. Raises
     ``PelletStoveValueError`` for an invalid host and
     ``PelletStoveConnectionError`` when no answer comes.
     """
-    ip = _ip_of(host)
+    name = _ip_of(host)
+    ip = await _resolve(name, port, wait)
     for _ in range(max(1, attempts)):
         found = await _exchange(ip, port, wait, broadcast=False, first_only=True)
         if found:
             return found[0].module_id
-    raise PelletStoveConnectionError(f"no discovery answer from {ip}")
+    raise PelletStoveConnectionError(f"no discovery answer from {name}")
 
 
 __all__ = [

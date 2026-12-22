@@ -1,6 +1,7 @@
 """UDP discovery against the fake module's responder."""
 
 import asyncio
+import socket
 
 import pytest
 
@@ -78,3 +79,37 @@ async def test_module_id_invalid_host(host: str) -> None:
     """An invalid host is an input error, like for PelletStove: nothing is sent."""
     with pytest.raises(PelletStoveValueError):
         await async_get_module_id(host, 0.1)
+
+
+async def test_a_host_name_is_resolved_by_the_loop_once(monkeypatch):
+    loop = asyncio.get_running_loop()
+    asked, sent = [], []
+
+    async def getaddrinfo(host, port, **kwargs):
+        asked.append(host)
+        return [(socket.AF_INET, socket.SOCK_DGRAM, 17, "", ("192.0.2.7", port))]
+
+    async def exchange(target, port, wait, **kwargs):
+        sent.append(target)
+        return []
+
+    monkeypatch.setattr(loop, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr("aiowinet.discovery._exchange", exchange)
+    with pytest.raises(PelletStoveConnectionError, match=r"answer from stove\.example"):
+        await async_get_module_id("stove.example", wait=0.1)
+    assert asked == ["stove.example"]
+    assert sent == ["192.0.2.7", "192.0.2.7"]
+
+
+@pytest.mark.parametrize("failure", ["unknown", "slow", "nothing"])
+async def test_a_name_that_does_not_resolve(monkeypatch, failure):
+    async def getaddrinfo(host, port, **kwargs):
+        if failure == "unknown":
+            raise socket.gaierror(-2, "Name or service not known")
+        if failure == "slow":
+            await asyncio.sleep(30)
+        return []
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", getaddrinfo)
+    with pytest.raises(PelletStoveConnectionError, match="cannot resolve"):
+        await async_get_module_id("stove.example", wait=0.05)
