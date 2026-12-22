@@ -18,6 +18,7 @@ from aiowinet.report import (
     report_requests,
 )
 from aiowinet.testing import (
+    FAKE_MODULES,
     FakeParams079Stove,
     FakeParamsStove,
     FakeRegistersStove,
@@ -47,34 +48,88 @@ def test_default_rhythm_is_at_most_two_requests_per_second():
     assert DEFAULT_GAP >= 0.5
 
 
-def test_redact_removes_secrets_and_private_details():
+def test_redact_keeps_numbers_and_known_text_only():
     answer = {
+        "key": "020",
         "fwVer": "0.79",
+        "stoveName": "AIR",
+        "ccode": "731",
+        "alr": "",
+        "rssi": -52,
+        "isOld": False,
+        "params": [[0, 46]],
+        "inetTime": "2026-09-29 10:00",
+        # Everything else: private, or not known.
+        "name": "Smith family",
         "network": "home",
         "currentIp": "192.0.2.10",
         "currentGw": "192.0.2.1",
         "currentApIp": "192.168.10.1",
+        "currentMask": "255.255.255.0",
         "wifi": {"SSID": "home", "Password": "hunter2", "apPwd": "x"},
-        "params": [[0, 46]],
+        "sta_ssid": "home",
+        "staMac": "E098060A1B2C",
+        "macAddress": [224, 152, 6, 10, 27, 44],
+        "email": "someone@example.com",
+        "somethingNew": "home",
+        "netatmo": [False, "account", 0],
     }
     assert redact(answer) == {
+        "key": "020",
         "fwVer": "0.79",
+        "stoveName": "AIR",
+        "ccode": "731",
+        "alr": "",
+        "rssi": -52,
+        "isOld": False,
+        "params": [[0, 46]],
+        "inetTime": "2026-09-29 10:00",
+        "name": REDACTED,
         "network": REDACTED,
         "currentIp": REDACTED,
         "currentGw": REDACTED,
-        "currentApIp": "192.168.10.1",
+        "currentApIp": REDACTED,
+        "currentMask": REDACTED,
         "wifi": {"SSID": REDACTED, "Password": REDACTED, "apPwd": REDACTED},
-        "params": [[0, 46]],
+        "sta_ssid": REDACTED,
+        "staMac": REDACTED,
+        "macAddress": REDACTED,
+        "email": REDACTED,
+        "somethingNew": REDACTED,
+        "netatmo": [False, REDACTED, 0],
     }
 
 
-def test_redact_strict_text_keeps_only_versions_and_models():
-    answer = {"mac": "E0:98:06:00:00:01", "key": "s3cret", "fwVersion": "0.79", "n": 3}
-    assert redact(answer, strict_text=True) == {
+@pytest.mark.parametrize("address", ["192.0.2.10", "e0:98:06:0a:1b:2c", "E098060A1B2C"])
+def test_an_address_is_removed_from_a_kept_text(address):
+    assert redact({"stoveName": f"AIR {address}"}) == {"stoveName": f"AIR {REDACTED}"}
+
+
+def test_redact_text_without_a_key():
+    assert redact("home") == REDACTED
+    assert redact(["home", 3]) == [REDACTED, 3]
+
+
+def test_redact_strict_keeps_only_versions_and_models():
+    answer = {
+        "mac": "E0:98:06:00:00:01",
+        "key": "s3cret",
+        "server": "home.example",
+        "serverKey": "s3cret",
+        "code": 12345678,
+        "fwVersion": "0.79",
+        "model": 3,
+        "ok": True,
+    }
+    assert redact(answer, strict=True) == {
         "mac": REDACTED,
         "key": REDACTED,
+        "server": REDACTED,
+        "serverKey": REDACTED,
+        "code": REDACTED,
         "fwVersion": "0.79",
-        "n": 3,
+        "model": 3,
+        "ok": True,
     }
 
 
@@ -156,13 +211,65 @@ async def test_an_invalid_http_answer_is_not_quoted():
     assert "s3cret" not in json.dumps(report)
 
 
-async def test_addresses_are_removed_from_an_answer_that_is_not_json():
+@pytest.mark.parametrize(
+    "body,shape",
+    [
+        (
+            # A network name with quotes the module does not escape.
+            '{"status":5,"network":"The "Smiths" 5G","currentIp":"192.0.2.10"}',
+            {
+                "length": 65,
+                "starts_with": "{",
+                "error": "Expecting ',' delimiter",
+                "position": 28,
+            },
+        ),
+        (
+            # A cut answer: no key says that it holds a password.
+            '{"mac":"E098060A1B2C","ap":{"key":"hunter2"',
+            {
+                "length": 43,
+                "starts_with": "{",
+                "error": "Expecting ',' delimiter",
+                "position": 43,
+            },
+        ),
+        (
+            "Smiths, 192.0.2.10",
+            {
+                "length": 18,
+                "starts_with": "other",
+                "error": "Expecting value",
+                "position": 0,
+            },
+        ),
+    ],
+)
+async def test_an_answer_that_is_not_json_is_described_not_quoted(body, shape):
     async with FakeParamsStove() as fake:
-        fake.body = "<p>stove at 192.0.2.10, e0:98:06:00:00:01, firmware 0.42</p>"
+        fake.body = body
         report = await async_report(fake.host, categories=[2], gap=0)
-    assert {read["text"] for read in report["reads"]} == {
-        f"<p>stove at {REDACTED}, {REDACTED}, firmware 0.42</p>"
-    }
+    assert [read["not_json"] for read in report["reads"]] == [shape] * 5
+    text = json.dumps(report)
+    for private in ("Smiths", "192.0.2.10", "E098060A1B2C", "hunter2"):
+        assert private not in text
+    assert report["summary"]["categories"] == {"2": "no JSON answer"}
+
+
+async def test_nothing_private_is_left_in_the_report_of_any_fake_module():
+    private = "Smith family"
+    for module in FAKE_MODULES.values():
+        async with module.build() as fake:
+            fake.module_status["network"] = private
+            fake.module_status["name"] = private
+            for fields in ("base_fields", "answer_fields"):
+                if hasattr(fake, fields):
+                    getattr(fake, fields)["name"] = private
+            report = await async_report(fake.host, gap=0)
+        text = json.dumps(report)
+        assert private not in text
+        assert "192.0.2." not in text
+        assert report["summary"]["profile"] is not None
 
 
 async def test_an_unknown_board_gets_the_read_only_profile():

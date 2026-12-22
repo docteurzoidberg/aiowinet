@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - Unreleased
+
+### Security
+
+- `python -m aiowinet report` could still leave private details in the file: the
+  text of an answer that is not valid JSON (a network name with a quote in it,
+  or a cut `/api/id` answer with a password), the name given to the module, the
+  address of its access point, and any text under a key the library does not
+  know. The report now keeps numbers, and text only under a few known keys; an
+  answer that is not JSON is described (`not_json`: length, first character,
+  place of the error) instead of quoted (`text`). Check the reports made with
+  0.4.0 and older before sharing them.
+
 ## [0.4.0] - 2026-12-22
 
 New stoves are supported (Ravelli, module models 0 and 5, Bestove read only),
