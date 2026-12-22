@@ -76,7 +76,7 @@ def test_raw_value_is_limited_per_register():
 
 def _writable_registers():
     for profile in PROFILES.values():
-        for reg in {getattr(profile, name) for name in _SETTINGS}:
+        for reg in dict.fromkeys(getattr(profile, name) for name in _SETTINGS):
             if reg is not None and not reg.read_only:
                 yield pytest.param(reg, id=f"{profile.name}-{reg.name}")
 
