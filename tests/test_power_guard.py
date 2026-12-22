@@ -4,15 +4,18 @@ import asyncio
 import logging
 
 import pytest
+from aiohttp import web
 
 from aiowinet import (
     DEFAULT_POWER_GUARD,
     PelletStove,
+    PelletStoveConnectionError,
     PelletStovePowerOutcomeUnknownError,
     PelletStoveRejectedError,
     PowerResult,
     PowerState,
 )
+from aiowinet.testing import FakeParamsStove
 
 
 def toggles(server):
@@ -128,3 +131,81 @@ def test_default_guard_lasts_a_whole_lighting():
     # quarter of an hour to report a new status: never shorten this lightly.
     assert DEFAULT_POWER_GUARD == 900
     assert PelletStove("192.0.2.1")._power_guard == 900
+
+
+async def test_a_refused_connection_leaves_no_guard():
+    async with FakeParamsStove() as fake, PelletStove(fake.host) as stove:
+        fake.power_state = PowerState.OFF
+
+        async def responder(request, data):
+            # The module stops listening right after it gave the status.
+            await fake._runner.sites.copy().pop().stop()
+            return None
+
+        await stove.async_get_state()
+        fake.responder = responder
+        with pytest.raises(PelletStoveConnectionError):
+            await stove.async_set_power(True)
+        assert stove.pending_power is None
+    assert toggles(fake) == 0
+
+
+async def test_a_command_given_up_before_it_leaves_has_no_guard():
+    async with FakeParamsStove() as fake, PelletStove(fake.host) as stove:
+        fake.power_state = PowerState.OFF
+        await stove.async_get_state()
+        before = len(fake.timings)
+        task = asyncio.create_task(stove.async_set_power(True))
+        while len(fake.timings) == before:  # noqa: ASYNC110
+            await asyncio.sleep(0.005)
+        await asyncio.sleep(0.03)  # in the pause between the status and the command
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert toggles(fake) == 0
+        assert stove.pending_power is None
+        assert (await stove.async_set_power(True)).result is PowerResult.TOGGLED
+
+
+@pytest.mark.parametrize("on", [True, False])
+async def test_the_raw_toggle_guards_the_next_command(on):
+    async with FakeParamsStove() as fake, PelletStove(fake.host) as stove:
+        fake.power_state = PowerState.OFF if on else PowerState.RUNNING
+        await stove.async_toggle_power()
+        for _ in range(2):  # the stove still reports its old status
+            assert (await stove.async_set_power(on)).result is PowerResult.PENDING
+        assert toggles(fake) == 1
+        fake.power_state = PowerState.LIGHTING if on else PowerState.FINAL_CLEANING
+        assert (await stove.async_set_power(on)).result is not PowerResult.PENDING
+        assert toggles(fake) == 1
+
+
+async def test_a_refused_raw_toggle_keeps_the_guard_before_it():
+    async with FakeParamsStove() as fake, PelletStove(fake.host) as stove:
+        fake.power_state = PowerState.OFF
+        await stove.async_set_power(True)
+        fake.toggle_body = '{"result": false}'
+        with pytest.raises(PelletStoveRejectedError):
+            await stove.async_toggle_power()
+        assert stove.pending_power is True
+
+
+async def test_a_command_is_never_sent_again_to_another_address():
+    async with (
+        FakeParamsStove() as fake,
+        FakeParamsStove() as other,
+        PelletStove(fake.host) as stove,
+    ):
+        fake.power_state = PowerState.OFF
+
+        async def responder(request, data):
+            if data.get("key") != "022":
+                return None
+            location = f"http://{other.host}/ajax/get-registers"
+            return web.Response(status=307, headers={"Location": location})
+
+        fake.responder = responder
+        with pytest.raises(PelletStovePowerOutcomeUnknownError):
+            await stove.async_set_power(True)
+        assert stove.pending_power is True
+        assert other.requests == []

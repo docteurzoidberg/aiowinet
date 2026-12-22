@@ -25,6 +25,8 @@ class Dialect(Protocol):
     fallback: Profile
     # Category whose answer tells the boards of this dialect apart.
     detection_category: int
+    # The register memories of its boards; nothing is written to another one.
+    memories: frozenset[Memory]
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         """Tell whether a get-registers answer is in this dialect."""

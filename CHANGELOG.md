@@ -18,6 +18,24 @@ All notable changes to this project are documented here. The format follows
   stop writing, two that agree are needed to write again. `PelletStove.profile`
   may therefore change between two reads; a profile given with `profile=` never
   does.
+- After `async_toggle_power`, `async_set_power` returns `PENDING` until the
+  activity of the stove changes (or `power_guard` seconds pass): a second toggle
+  would have cancelled the first one.
+- Redirects are no longer followed: an answer 3xx is a `PelletStoveResponseError`.
+  A command is never sent again to another address.
+- `Dialect` has one more attribute, `memories`.
+
+### Fixed
+
+- A connection refused by the module while a power command is sent raises
+  `PelletStoveConnectionError` and leaves no guard: nothing was sent. It used to
+  raise `PelletStovePowerOutcomeUnknownError` and to block the next power
+  command for 15 minutes. The same goes for a command cancelled before it was
+  sent.
+- `async_write` refuses a register of another dialect
+  (`PelletStoveValueError`) before sending anything, and `PelletStove` a profile
+  that has one: the number of an EEPROM register was written as the setting that
+  has this number on a `params` board.
 
 ## [0.4.1] - 2026-12-23
 

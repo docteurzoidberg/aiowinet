@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import TracebackType
 from typing import Literal, Self
 
@@ -72,11 +72,16 @@ _RECOGNITION_ATTEMPTS = 4
 
 @dataclass(frozen=True, slots=True)
 class _PendingPower:
-    """A power command sent to the stove and not confirmed by a read yet."""
+    """A power command sent to the stove and not confirmed by a read yet.
 
-    on: bool
+    ``on`` is None for the raw toggle, whose direction is not known: it is
+    confirmed by a change from the first activity read after it.
+    """
+
+    on: bool | None
     since: float
-    confirms: frozenset[Activity]
+    confirms: frozenset[Activity] = frozenset()
+    seen: Activity | None = None
 
 
 DEFAULT_POWER_GUARD = 900.0
@@ -128,6 +133,12 @@ class PelletStove:
             # Until the first answer, a forced dialect shows its default
             # (first) profile; the answer may replace it.
             self._profile = self._profile or self._dialect.profiles[0]
+            foreign = self._profile.memories() - self._dialect.memories
+            if foreign:
+                raise PelletStoveValueError(
+                    f"Profile {self._profile.name} has registers of another dialect:"
+                    f" {', '.join(sorted(foreign))}"
+                )
         if not power_guard > 0:
             raise PelletStoveValueError("power_guard must be positive")
         self._power_guard = power_guard
@@ -153,13 +164,17 @@ class PelletStove:
             await self._session.close()
             self._session = None
 
+    async def _wait_for_turn_unlocked(self) -> None:
+        """Leave the module the pause it needs since its last answer."""
+        while (now := self._now()) < self._next_request_at:
+            remaining = self._next_request_at - now
+            await asyncio.sleep(remaining)
+
     async def _post_unlocked(
         self, path: str, data: dict[str, str]
     ) -> dict[str, object]:
         loop = asyncio.get_running_loop()
-        while (now := loop.time()) < self._next_request_at:
-            remaining = self._next_request_at - now
-            await asyncio.sleep(remaining)
+        await self._wait_for_turn_unlocked()
         if self._session is None:
             self._session = aiohttp.ClientSession()
         try:
@@ -167,8 +182,11 @@ class PelletStove:
                 self._base_url + path,
                 data=data,
                 timeout=self._timeout,
+                # A request that acts must never be sent again somewhere else, and
+                # a refused connection must mean that nothing was sent.
+                allow_redirects=False,
             ) as response:
-                if response.status >= 400:
+                if response.status >= 300:
                     raise PelletStoveResponseError(
                         f"Stove answered HTTP {response.status}"
                     )
@@ -328,14 +346,24 @@ class PelletStove:
         return self._profile
 
     def _observe_power_state(self, state: StoveStatus) -> None:
-        if self._pending_power is None:
+        pending = self._pending_power
+        if pending is None:
             return
-        if state.activity in self._pending_power.confirms:
+        if pending.on is not None:
+            if state.activity in pending.confirms:
+                self._pending_power = None
+        elif pending.seen is None:
+            self._pending_power = replace(pending, seen=state.activity)
+        elif state.activity is not pending.seen:
             self._pending_power = None
 
     @property
     def pending_power(self) -> bool | None:
-        """Requested state of a power command the stove has not confirmed yet."""
+        """Requested state of a power command the stove has not confirmed yet.
+
+        None as well after ``async_toggle_power``, whose direction is not known,
+        although ``async_set_power`` then returns ``PENDING`` too.
+        """
         return None if self._pending_power is None else self._pending_power.on
 
     def clear_pending_power(self) -> None:
@@ -416,6 +444,11 @@ class PelletStove:
         raw = encode(reg, value)
         dialect, profile, _ = await self._dialect_unlocked(writing=True)
         self._require_writable(profile)
+        if reg.memory not in dialect.memories:
+            raise PelletStoveValueError(
+                f"{reg.name} is a {reg.memory!r} register: this stove answers in the"
+                f" {dialect.name} dialect, where its number means something else"
+            )
         if chosen_for is not None and chosen_for is not profile:
             raise self._board_changed(f"{reg.name} not written")
         response = await self._post_unlocked(
@@ -433,7 +466,11 @@ class PelletStove:
         return readback
 
     async def async_write(self, reg: Register, value: Value) -> Value:
-        """Write and return the decoded readback."""
+        """Write and return the decoded readback.
+
+        A register of another dialect is refused (``PelletStoveValueError``): its
+        number would be another setting on this stove.
+        """
         async with self._request_lock:
             return await self._write_unlocked(reg, value)
 
@@ -465,17 +502,21 @@ class PelletStove:
             raise PelletStoveUnsupportedError(
                 f"The {profile.name} profile has no power toggle"
             )
-        response = await self._post_unlocked(
-            PATH_GET_REGISTERS, dict(profile.power.request)
+        await self._post_guarded_unlocked(
+            _PendingPower(None, self._now()),
+            PATH_GET_REGISTERS,
+            dict(profile.power.request),
         )
-        if response.get("result") is not True:
-            raise PelletStoveResponseError("Toggle was not acknowledged")
         return True
 
     async def async_toggle_power(self) -> bool:
         """Send the raw toggle command; prefer async_set_power for controls.
 
-        The raw toggle bypasses every guard of ``async_set_power``.
+        The raw toggle bypasses every guard of ``async_set_power``, but sets one:
+        the stove keeps its old status for a minute or more, and a second toggle
+        would cancel this one. ``async_set_power`` therefore returns ``PENDING``
+        until the activity read from the stove changes, ``power_guard`` seconds
+        pass, or ``clear_pending_power`` is called.
         """
         async with self._request_lock:
             return await self._toggle_unlocked()
@@ -513,7 +554,8 @@ class PelletStove:
         or absolute. Raises ``PelletStovePowerOutcomeUnknownError`` when the
         command was sent but its acknowledgement was lost or unreadable, and
         ``PelletStoveRejectedError`` when the stove explicitly rejected it.
-        Other errors mean no command was sent.
+        Other errors mean no command was sent, a refused connection included:
+        they leave no guard behind.
         """
         async with self._request_lock:
             dialect, profile, state = await self._read_power_state_unlocked()
@@ -615,18 +657,40 @@ class PelletStove:
         self._pending_power = None
         return False
 
-    async def _send_power_command_unlocked(
+    async def _post_guarded_unlocked(
         self, pending: _PendingPower, path: str, request: dict[str, str]
     ) -> None:
+        """Send a power command, guarded from the moment it may have been sent.
+
+        A command the stove refused, or that could not leave (no connection),
+        leaves the guard as it was before.
+        """
+        # A caller that gives up during this pause has sent nothing.
+        await self._wait_for_turn_unlocked()
+        before = self._pending_power
         self._pending_power = pending
         try:
             response = await self._post_unlocked(path, request)
-            if response.get("result") is not True:
-                raise PelletStoveResponseError("Power command was not acknowledged")
         except PelletStoveRejectedError:
-            self._pending_power = None
+            self._pending_power = before
+            raise
+        except PelletStoveConnectionError as err:
+            if isinstance(err.__cause__, aiohttp.ClientConnectorError):
+                self._pending_power = before
+            raise
+        if response.get("result") is not True:
+            raise PelletStoveResponseError("Power command was not acknowledged")
+
+    async def _send_power_command_unlocked(
+        self, pending: _PendingPower, path: str, request: dict[str, str]
+    ) -> None:
+        try:
+            await self._post_guarded_unlocked(pending, path, request)
+        except PelletStoveRejectedError:
             raise
         except (PelletStoveConnectionError, PelletStoveResponseError) as err:
+            if self._pending_power is not pending:
+                raise  # nothing was sent
             raise PelletStovePowerOutcomeUnknownError(
                 "Power command sent without a readable acknowledgement"
             ) from err

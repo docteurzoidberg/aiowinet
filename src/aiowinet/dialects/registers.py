@@ -14,7 +14,7 @@ WINET-API.md for the protocol reference.
 from collections.abc import Mapping
 
 from .._profile import Profile
-from .._register import Register
+from .._register import Memory, Register
 from ..const import API_KEY_SET_REGISTER
 from ..exceptions import PelletStoveResponseError
 from ..profiles import REGISTERS_GENERIC, REGISTERS_PROFILES
@@ -29,6 +29,7 @@ class RegistersDialect:
     fallback: Profile = REGISTERS_GENERIC
     # Category 2 is the weekly schedule, the same on every board.
     detection_category = 1
+    memories: frozenset[Memory] = frozenset({"register"})
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("registers"), list)

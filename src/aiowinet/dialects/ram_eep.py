@@ -24,6 +24,7 @@ class RamEepDialect:
     profiles: tuple[Profile, ...] = RAM_EEP_PROFILES
     fallback: Profile = RAM_EEP_GENERIC
     detection_category = 2
+    memories: frozenset[Memory] = frozenset({"ram", "eep"})
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("ram"), list) or isinstance(

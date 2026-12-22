@@ -16,7 +16,7 @@ import dataclasses
 from collections.abc import Mapping
 
 from .._profile import Profile
-from .._register import Register
+from .._register import Memory, Register
 from ..const import API_KEY_SET_REGISTER
 from ..exceptions import PelletStoveResponseError
 from ..profiles import PARAMS_GENERIC, PARAMS_PROFILES
@@ -72,6 +72,7 @@ class ParamsDialect:
     profiles: tuple[Profile, ...] = PARAMS_PROFILES
     fallback: Profile = PARAMS_GENERIC
     detection_category = 2
+    memories: frozenset[Memory] = frozenset({"param"})
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("params"), list)

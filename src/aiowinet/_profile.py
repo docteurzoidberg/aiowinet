@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import ClassVar, Literal
 
-from ._register import Register
+from ._register import Memory, Register
 from .const import API_KEY_TOGGLE_POWER
 from .exceptions import PelletStoveValueError
 from .models import Activity, StoveAlarm, StoveState, StoveStatus
@@ -253,6 +253,16 @@ class Profile:
         channels.
         """
         return dict(self._filled())
+
+    def memories(self) -> frozenset[Memory]:
+        """The memories of every register of the profile."""
+        named = [getattr(self, name) for name in (*_SETTINGS, "fan_regulation")]
+        if self.alarm_register is not None:
+            named += self.alarm_register.registers
+        if isinstance(self.power, PowerSwitch):
+            named.append(self.power.register)
+        regs = [self.power_state, *self.state_registers, *self.diagnostic_registers]
+        return frozenset(reg.memory for reg in regs + named if reg is not None)
 
     def _problems(self) -> list[str]:
         problems: list[str] = []

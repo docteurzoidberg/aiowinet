@@ -1,10 +1,12 @@
 """Dialect detection and dialect-specific operations."""
 
+import dataclasses
 from collections.abc import Mapping
 
 import pytest
 
 from aiowinet import (
+    PROFILES,
     PelletStove,
     PelletStoveUnsupportedDialectError,
     PelletStoveUnsupportedError,
@@ -16,6 +18,8 @@ from aiowinet._register import Register
 from aiowinet.dialects import DIALECTS
 from aiowinet.dialects.base import RegisterKey
 from aiowinet.profiles import micronova as m
+from aiowinet.profiles.thermorossi import THERMOROSSI_TARGET_TEMPERATURE
+from aiowinet.testing import FakeParamsStove, FakeRegistersStove
 
 
 async def test_dialect_is_detected_on_first_read(ram_eep_server):
@@ -72,6 +76,7 @@ class _ToyDialect:
     profiles: tuple[Profile, ...] = (_TOY_PROFILE,)
     fallback: Profile = _TOY_PROFILE
     detection_category = 2
+    memories = frozenset({"ram"})
 
     def matches(self, payload: Mapping[str, object]) -> bool:
         return isinstance(payload.get("toy"), list)
@@ -128,3 +133,32 @@ async def test_target_temperature_is_a_float(ram_eep_server):
         state = await stove.async_get_state(include_diagnostics=False)
     assert isinstance(state.target_temperature, float)
     assert state.target_temperature == 23.0
+
+
+@pytest.mark.parametrize(
+    ("fake_class", "reg", "value"),
+    [
+        (FakeParamsStove, m.RAM_EEP_TARGET_TEMPERATURE, 20),
+        (FakeRegistersStove, m.PARAMS_TARGET_TEMPERATURE, 20),
+        (FakeParamsStove, THERMOROSSI_TARGET_TEMPERATURE, 20),
+    ],
+)
+async def test_a_register_of_another_dialect_is_never_written(fake_class, reg, value):
+    async with fake_class() as fake, PelletStove(fake.host) as stove:
+        with pytest.raises(PelletStoveValueError, match="means something else"):
+            await stove.async_write(reg, value)
+    assert {req["key"] for req in fake.requests} == {"020"}
+
+
+@pytest.mark.parametrize("name", sorted(PROFILES))
+def test_every_profile_stays_in_the_memories_of_its_dialect(name):
+    profile = PROFILES[name]
+    assert profile.memories() <= DIALECTS[profile.dialect].memories
+
+
+def test_a_custom_profile_with_a_foreign_register_is_refused():
+    profile = dataclasses.replace(
+        PROFILES["params_model1"], room_fan=m.RAM_EEP_POWER_LEVEL
+    )
+    with pytest.raises(PelletStoveValueError, match="another dialect: eep"):
+        PelletStove("192.0.2.1", profile=profile)
