@@ -4,7 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-23
+
+The client follows a board that changes its answers, and a power command that
+could not leave no longer blocks the next one. Most programs need no change;
+check yours if it keeps `PelletStove.profile` in a variable, passes `timeout=0`,
+catches `RuntimeError` for a closed session, or calls `async_report`.
+
+### Added
+
+- `async_report(progress=...)`: a function called before each read.
+- `Register.zero_is_zero`: a raw 0 is the value 0, whatever the offset.
 
 ### Changed
 
@@ -23,6 +33,10 @@ All notable changes to this project are documented here. The format follows
   would have cancelled the first one.
 - Redirects are no longer followed: an answer 3xx is a `PelletStoveResponseError`.
   A command is never sent again to another address.
+- `timeout` must be positive (`PelletStoveValueError`): 0 meant no limit at all.
+- A closed session raises `PelletStoveConnectionError`, not `RuntimeError`.
+- `async_report` raises `PelletStoveConnectionError` when nothing answers its first
+  two reads; it used to return a report made of errors only.
 - `Dialect` has one more attribute, `memories`.
 
 ### Fixed
@@ -43,14 +57,11 @@ All notable changes to this project are documented here. The format follows
   status, not 250 rpm while lighting.
 - `async_get_module_id` and `async_discover` no longer block the event loop while
   a host name is looked up.
-- `timeout` must be positive (`PelletStoveValueError`): 0 meant no limit at all.
-- A closed session raises `PelletStoveConnectionError`, not `RuntimeError`.
 - `ram_eep_micronova` says where it comes from: aiopelletstove 1.x, by Voluzi.
 - `python -m aiowinet report` shows each read, gives up after two reads when
   nothing answers at the address (exit code 1) instead of writing an empty report
   a minute and a half later, and checks that the output file can be written before
   it reads. Its standard output is plain ASCII, for Windows consoles.
-  `async_report` raises `PelletStoveConnectionError` in that case.
 
 ### Documentation
 
@@ -449,6 +460,7 @@ modules refresh their categories, for every dialect. The status category is read
   reading is outside the usual range. Writes still validate their inputs.
 - Block absolute power toggles for unknown power states and zero stale readings.
 
+[0.5.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.5.0
 [0.4.1]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.4.1
 [0.4.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.4.0
 [0.3.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.3.0
