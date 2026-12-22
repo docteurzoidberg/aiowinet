@@ -130,11 +130,14 @@ A profile is chosen only when the whole answer looks like the board it was
 verified on, not from the `model` number alone: other boards reuse the same
 numbers with other registers (a Ravelli AIR-TOUCH answers `model: 1` and keeps
 its set point in whole degrees, where the Invicta board uses half degrees). A
-board no profile recognises is read with `params_generic` and a warning: the
+board no profile recognises is read with the fallback of its dialect
+(`params_generic`, `ram_eep_generic` or `registers_generic`) and a warning: the
 values may be wrong, and **nothing is written** (writes and power commands
 raise `PelletStoveUnsupportedError`). Pass `profile=` to write anyway, at your
 own risk, and please report the board (see [Reporting a new
-stove](#reporting-a-new-stove)).
+stove](#reporting-a-new-stove)). Users of aiopelletstove 1.x whose stove answers
+with RAM/EEPROM addresses pass `profile="ram_eep_micronova"`: nothing in the
+answer of such a stove tells that this map is the right one.
 
 ### Which profile for which stove
 
@@ -142,8 +145,8 @@ stove](#reporting-a-new-stove)).
 version, with the stoves seen answering the way each profile reads
 (`--json` for a machine-readable list). It sends nothing to any module. For
 each profile it also gives its integration state, computed from the profile
-itself: how the board is recognised (from its answers, as the only profile of
-its dialect, or as the fallback for unknown boards), whether it only reads,
+itself: how the board is recognised (from its answers, by name only with
+`profile=`, or as the fallback for unknown boards), whether it only reads,
 the stove it was verified on, the fake module of `aiowinet.testing` that
 answers like the board (`FAKE_MODULES`; from a published real answer or
 synthetic), and which functions it reads or writes: status, temperatures, set
@@ -155,8 +158,9 @@ stand-by and counters.
 
 | Profile | Dialect | Stoves | Recognised | Status | Fake module |
 | --- | --- | --- | --- | --- | --- |
-| `ram_eep_micronova` | `ram_eep` | Duepi: EVO | fallback for unknown boards | **verified** on the aiowinet 1.x author's stove (model not documented) | `FakeRamEepStove()` (synthetic) |
+| `ram_eep_micronova` | `ram_eep` | Duepi: EVO | by name only (`profile=`) | **verified** on the aiowinet 1.x author's stove (model not documented) | `FakeRamEepStove()` (synthetic) |
 | `ram_eep_bestove` | `ram_eep` | Bestove | from its answers | experimental, **read only** | `FakeBestoveStove()` (published answer) |
+| `ram_eep_generic` | `ram_eep` | any board no other profile recognises | fallback for unknown boards | experimental, **read only** | — |
 | `params_model1` | `params` | Invicta: Fontica 8 | from its answers | **verified** on Invicta Fontica 8, module firmware 0.42 | `FakeParamsStove()` (published answer) |
 | `params_model0` | `params` | Thermorossi | from its answers | experimental | `FakeParams079Stove()` (published answer) |
 | `params_model5_air` | `params` | Stufe a Pellet Italia | from its answers | experimental | `FakeParams017Stove()` (published answer) |
@@ -165,7 +169,8 @@ stand-by and counters.
 | `params_ravelli_ktr_air_bldc` | `params` | Ravelli: Flexi 7, Ravelli: Flexi 9 | from its answers | experimental | `FakeRavelliStove("ktr_air_bldc")` (published answer) |
 | `params_ravelli_ktr_hydro` | `params` | Ravelli: KTR-HYDRO board | from its answers | experimental | `FakeRavelliStove("ktr_hydro")` (published answer) |
 | `params_generic` | `params` | any board no other profile recognises | fallback for unknown boards | experimental, **read only** | — |
-| `thermorossi` | `registers` | Thermorossi: Slimquadro 9 Evo | only profile of its dialect | experimental | `FakeRegistersStove()` (synthetic) |
+| `thermorossi` | `registers` | Thermorossi: Slimquadro 9 Evo | from its answers | experimental | `FakeRegistersStove()` (synthetic) |
+| `registers_generic` | `registers` | any board no other profile recognises | fallback for unknown boards | experimental, **read only** | — |
 
 What each profile reads and writes:
 
@@ -173,6 +178,7 @@ What each profile reads and writes:
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `ram_eep_micronova` | `PowerState` | read | **write** | **write** | **write** (toggle) | read (last alarm) | — | — | **write** | read | read |
 | `ram_eep_bestove` | `PowerState` | read | read | read | — | read (bits) | — | — | read | — | — |
+| `ram_eep_generic` | `PowerState` | read | read | read | — | read (last alarm) | — | — | read | read | read |
 | `params_model1` | `PowerState` | read | **write** | **write** | **write** (toggle) | read (bits) | **write** (request) | — | **write** | **write** | — |
 | `params_model0` | `PowerState` | read | **write** | **write** | **write** (toggle) | read (bits) | — | — | — | — | — |
 | `params_model5_air` | `PowerState` | read | **write** | **write** | **write** (toggle) | read (bits) | — | — | — | — | — |
@@ -182,6 +188,7 @@ What each profile reads and writes:
 | `params_ravelli_ktr_hydro` | `RavelliKtrHydroStatus` | read | **write** | read | **write** (absolute) | read (numbers) | — | **write** | — | — | — |
 | `params_generic` | `PowerState` | read | read | read | — | — | — | — | — | — | — |
 | `thermorossi` | `ThermorossiStatus` | read | **write** | **write** | **write** (register) | read (bits) | **write** (power off) | — | **write** | — | — |
+| `registers_generic` | `ThermorossiStatus` | read | read | read | — | — | — | — | — | — | — |
 
 <!-- profiles:end -->
 
@@ -195,8 +202,9 @@ per profile:
   point in half degrees; room fan 50–100 %, stand-by, buzzer; in alarm, the
   toggle clears the alarm, as the stove's panel does.
 - `params_model0`: module model 0 with the default customisation code (65535),
-  firmware 0.79, from a published capture (notarobot63/thermorossi-ha issue 4)
-  and Th3ABombs/winet-ha-integration. Scales sent by the module (half degrees
+  `isOld` false and the exact register list of category 2, firmware 0.79, from
+  a published capture (notarobot63/thermorossi-ha issue 4) and
+  Th3ABombs/winet-ha-integration. Scales sent by the module (half degrees
   for the room, whole degrees for the set point); flue temperature; set point,
   power and the toggle written as the module web application does; how to
   clear an alarm is not established.
@@ -219,19 +227,24 @@ per profile:
   Italia, other firmwares): status, room temperature, set point and power,
   with the scales the module sends (0.79); values may be wrong, and nothing is
   written.
-- `thermorossi`: map from other projects (thermorossi-ha; the Slimquadro 9 Evo
-  shares the main registers), firmwares 0.73 and 0.81 reported; status (off),
+- `thermorossi`: air stoves, recognised from the exact register list of
+  category 1 (0 to 23); map from other projects (thermorossi-ha; the
+  Slimquadro 9 Evo shares the main registers), firmwares 0.73 and 0.81 reported; status (off),
   set point, power, fan levels 1–5 and flue temperature seen on real stoves by
   other projects, alarms never. One stove was read with aiowinet 0.3.0
   (firmware 0.73, stove off), with the same values as thermorossi-ha; a
   running stove and the commands are still to be tried. Quarter degrees; no
-  room probe reads `None`; power written 1–5, since 0 stops some boards; low
-  pellets; 17 named alarms, in every status; turning off clears an alarm. Not
-  the IDRA 21 hydro: it is turned on and off through the power register (12),
-  and register 1, which this profile writes for on and off, has no known
-  meaning there.
+  room probe reads `None`; power written 1–5, since 0 stops some boards, and
+  only while the stove is starting or on, since writing it lights some boards;
+  low pellets; 17 named alarms, in every status; turning off clears an alarm.
+- `registers_generic`: any other "registers" board, such as the IDRA 21 hydro,
+  which is turned on and off through the power register (12) and keeps its
+  water set point in register 112: status, power and flue temperature; the set
+  point read may be wrong, and nothing is written.
 - `ram_eep_micronova`: the aiopelletstove 1.x map, for Micronova boards
-  answering with RAM/EEPROM addresses (reported: Duepi EVO); flue
+  answering with RAM/EEPROM addresses (reported: Duepi EVO), chosen with
+  `profile="ram_eep_micronova"` only; `ram_eep_generic` reads the same registers
+  on any board nobody reported, and writes nothing. Flue
   temperature, current power, fan speed, fans 2 and 3, counters and the last
   alarm code (diagnostics).
 - `ram_eep_bestove`: Bestove, recognised from `model: 3` with `ccode` "731";
@@ -313,25 +326,28 @@ To help support a stove that does not work yet, run a module report and attach
 the file to an issue, with the stove brand and model:
 
 ```sh
-pip install "aiowinet>=0.4.0"
+pip install -U "aiowinet>=0.4.1"
 python -m aiowinet report 192.168.1.40 -o winet-report.json
 ```
 
 The report only reads: the module status, its settings (`key=019`), register
 categories 0 to 12 (`key=020`) and the two read-only REST endpoints
 (`GET /api/global`, `GET /api/id`). It never sends a command, and sends one
-request at a time, at most two per second. Wi-Fi passwords, network names
-and addresses are removed from the file, as well as every text value of
-`/api/id` (it holds the password of the module's own access point): check
-the file before you share it all the same. Version 0.3.0 could leave the
-module's address, or part of an answer, in the `error` fields.
+request at a time, at most two per second. The file keeps numbers, and text
+only under a few known keys (firmware version, stove name, codes, module clock):
+Wi-Fi passwords, network names, addresses, the name given to the module and any
+text the library does not know are replaced by `<redacted>`. Check the file
+before you share it all the same. Do not share a report made with an older
+version: 0.3.0 could leave the module's address or part of an answer in it, and
+0.4.0 the name of the module, or part of an answer that is not valid JSON
+(possibly a network name or a password).
 `--categories 2,11` reads fewer categories. For a stove in operation, a second
 report taken while it runs helps too.
 
 The summary at the top of the report, also printed when the command ends,
 names the dialect and the profile the library would read the stove with:
-`params_generic`, with `profile_writable` false, means the board is not
-recognised yet and would only be read. `candidates` lists the stoves seen
+a name ending in `_generic`, with `profile_writable` false, means the board is
+not recognised yet and would only be read. `candidates` lists the stoves seen
 answering the same way (`Profile.stoves`): your stove is likely one of them,
 or a close relative, but only `profile_verified` means the library was tried
 on a real stove.
@@ -358,14 +374,15 @@ Requires Python **3.11 or later**, `aiohttp>=3.9,<4` and `yarl>=1.9,<2`. CI test
 The stove's Wi-Fi module and firmware must expose the local HTTP form API
 and answer in one of the dialects of this package (`ram_eep`, `params`,
 `registers`). The board is recognised from its answers, never from a model
-name: each profile has a signature (fields of the answer, register list),
-and a board no profile recognises is only read (see [Profiles](#profiles)).
+name: each profile has a signature (fields of the answer, register list) or
+is chosen by name, and in every dialect a board no profile recognises is only
+read (see [Profiles](#profiles)).
 `params_model1` was verified on a real stove (Invicta Fontica 8, module
 firmware 0.42) and `ram_eep_micronova` is the map of aiopelletstove 1.x; the
 other profiles come from answers published by other projects. The status
 category is read last, because these modules seem to refresh from the stove
 only the categories they are asked for; the first state read reuses the
-category read to recognise the board (category 2).
+categories read to recognise the board (category 2, and 1 in `registers`).
 Requests use plain HTTP with no login handshake or internal retries. A
 timeout applies to each request, so operations spanning several categories
 can take longer than one timeout.

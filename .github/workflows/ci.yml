@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, multi-dialect]
+    branches: [main]
   pull_request:
   # The release workflow runs these jobs before it builds anything.
   workflow_call:

@@ -4,7 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses
 [Semantic Versioning](https://semver.org/).
 
-## [0.4.1] - Unreleased
+## [0.4.1] - 2026-12-23
+
+A safety release: reports made to be shared no longer carry private details,
+and a stove the library does not know is never written to, whatever its dialect.
+**Upgrade before you make a report.** Two boards lose their commands: see "Boards
+nobody reported" if your stove answers with RAM/EEPROM addresses, or if it is a
+module model 0 with `isOld: true`.
 
 ### Security
 
@@ -42,6 +48,8 @@ All notable changes to this project are documented here. The format follows
   is refused, the toggle is refused in stand-by on firmware 0.42
   (`toggle_refused_in`), and `FakeRegistersStove` serves the 24 registers of an
   air stove.
+- A release is published only when its tag matches the version and the whole
+  suite passes on every supported Python.
 
 ## [0.4.0] - 2026-12-22
 
@@ -385,6 +393,7 @@ modules refresh their categories, for every dialect. The status category is read
   reading is outside the usual range. Writes still validate their inputs.
 - Block absolute power toggles for unknown power states and zero stale readings.
 
+[0.4.1]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.4.1
 [0.4.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.4.0
 [0.3.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.3.0
 [0.2.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.2.0
