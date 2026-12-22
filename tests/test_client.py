@@ -411,3 +411,18 @@ async def test_trailing_data_after_toggle_acknowledgement_is_ignored(ram_eep_ser
     async with PelletStove(ram_eep_server.host, profile="ram_eep_micronova") as stove:
         outcome = await stove.async_set_power(True)
     assert outcome.result == PowerResult.TOGGLED
+
+
+@pytest.mark.parametrize("answer", ["{}", '{"result": null}', '{"result": 1}'])
+async def test_a_write_needs_an_explicit_acknowledgement(params_server, answer):
+    async with PelletStove(params_server.host) as stove:
+        await stove.async_get_state()
+
+        async def responder(request, data):
+            if data.get("key") == "002":
+                return web.Response(text=answer, content_type="application/json")
+            return None
+
+        params_server.responder = responder
+        with pytest.raises(PelletStoveResponseError, match="not acknowledged"):
+            await stove.async_set_power_level(3)

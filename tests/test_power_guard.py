@@ -6,6 +6,7 @@ import logging
 import pytest
 
 from aiowinet import (
+    DEFAULT_POWER_GUARD,
     PelletStove,
     PelletStovePowerOutcomeUnknownError,
     PelletStoveRejectedError,
@@ -120,3 +121,10 @@ def test_power_guard_must_be_positive(value):
 
     with pytest.raises(PelletStoveValueError):
         PelletStove("stove.example", power_guard=value)
+
+
+def test_default_guard_lasts_a_whole_lighting():
+    # A second toggle cancels the first one, and a stove may take most of a
+    # quarter of an hour to report a new status: never shorten this lightly.
+    assert DEFAULT_POWER_GUARD == 900
+    assert PelletStove("192.0.2.1")._power_guard == 900

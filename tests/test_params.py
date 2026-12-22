@@ -129,6 +129,9 @@ async def test_set_power_level(params_server):
 async def test_set_room_fan_in_steps_of_five_percent(params_server):
     async with PelletStove(params_server.host) as stove:
         assert await stove.async_set_room_fan(80) == 80
+        # The bounds of the module page, 50 to 100 %.
+        for value in (50, 100):
+            assert await stove.async_set_room_fan(value) == value
         for value in (83, 45, 105):
             with pytest.raises(PelletStoveValueError):
                 await stove.async_set_room_fan(value)

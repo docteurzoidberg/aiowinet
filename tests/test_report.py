@@ -48,6 +48,18 @@ def test_default_rhythm_is_at_most_two_requests_per_second():
     assert DEFAULT_GAP >= 0.5
 
 
+async def test_report_waits_between_two_requests():
+    async with FakeParamsStove() as fake:
+        await async_report(fake.host, categories=(2, 11), gap=0.2)
+    # The end of an answer, then the start of the next request.
+    pauses = [
+        after[1] - before[2]
+        for before, after in zip(fake.timings, fake.timings[1:], strict=False)
+    ]
+    assert len(pauses) >= 3
+    assert min(pauses) >= 0.19
+
+
 def test_redact_keeps_numbers_and_known_text_only():
     answer = {
         "key": "020",
