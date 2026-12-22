@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses
 [Semantic Versioning](https://semver.org/).
 
-## [0.4.0] - Unreleased
+## [0.4.0] - 2026-12-22
 
 New stoves are supported (Ravelli, module models 0 and 5, Bestove read only),
 and a board the library does not recognise is never written to. Several names

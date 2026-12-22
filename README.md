@@ -46,7 +46,7 @@ async def read_stove() -> StoveState:
 
 
 state = asyncio.run(read_stove())
-print(f"Room temperature: {state.air_temperature:.1f} °C")
+print(f"Room temperature: {state.air_temperature} °C")  # None without a probe
 print(f"Power state: {state.power_state.label}")
 ```
 
@@ -63,18 +63,20 @@ print(f"Power state: {state.power_state.label}")
 | `async_set_standby_mode(enabled)` | Enable or disable the stand-by mode (the stove turns itself off above the set point and lights again below it) and return the readback (`params_model1`). |
 | `async_set_fan_level(level)` | Set the room fan level from 1 to 6 (`thermorossi`). |
 | `async_get_state(include_diagnostics=True)` | Read the profile's state registers into an immutable `StoveState`. Set `include_diagnostics=False` to skip the profile's diagnostic registers (usage counters and last alarm, where it has them); those fields will be `None`. |
-| `async_read(register)`, `async_read_many(registers)` | Read and decode registers. Batch reads issue one request per register category. |
+| `async_read(register)`, `async_read_many(registers)` | Read and decode registers; `None` for one that holds no value (`Register.absent`). Batch reads issue one request per register category. |
 | `async_write(register, value)` | Validate and write a register, then return the decoded readback. |
 | `async_set_power(on)` | Send the absolute on or off command of boards that have one (Thermorossi and Ravelli: refused only in alarms and unknown statuses, Ravelli boards lit from off only; a new command replaces a pending one). Otherwise, toggle only when the reported state requires it and return a `PowerCommandOutcome` (`toggled`, `unchanged`, `blocked` or `pending`, plus the state read under the request lock). Unknown states and `TOGGLE_BLOCKED_STATES` (final cleaning, standby, alarms) block toggles. The stove typically reports the new power state a minute or more after a toggle and keeps the old state until then, and a second toggle would cancel the first: until a read confirms the command, `async_set_power` returns `pending` and sends nothing. Lighting or running confirms "on"; final cleaning or off confirms "off" (every shutdown ends with final cleaning); an alarm ends the attempt. The guard is dropped after `power_guard` seconds without confirmation. `toggled` means a command was sent and acknowledged, toggle or absolute. `PelletStovePowerOutcomeUnknownError` means the command was sent without a readable acknowledgement; the guard stays in place. |
-| `async_clear_alarm()` | Clear an alarm as the stove's panel does, by turning it off: the alarm is cleared, the stove runs its final cleaning, then is off and can be lit again. Sends nothing outside alarm states (`blocked`); guarded like a shutdown (`pending` until final cleaning or off). `params_model1` and `thermorossi` profiles; how to clear an alarm in `ram_eep` is not established yet. |
+| `async_clear_alarm()` | Clear an alarm as the stove's panel does, by turning it off: the alarm is cleared, the stove runs its final cleaning, then is off and can be lit again. Sends nothing outside alarm states (`blocked`); guarded like a shutdown (`pending` until final cleaning or off). `params_model1` and `thermorossi` profiles; how to clear an alarm on the other boards is not established yet. |
 | `pending_power`, `clear_pending_power()` | The requested state of an unconfirmed power command (`True`, `False` or `None`), and a way to forget it after checking the stove. |
 | `async_toggle_power()` | Send the raw toggle command, bypassing every guard. Prefer `async_set_power` when you know the desired state. |
 | `async_set_fan_regulation(channel, value)` | Set `fan2` or `fan3` to `off`, `1`–`5`, or `auto` while preserving the other channel, for profiles with a `fan_regulation` register (`ram_eep_micronova`). |
 | `async_get_module_info()` | Read the Wi-Fi module's own status (`/ajax/get-status`) into a `ModuleInfo`: firmware version, whether a firmware update is available, Wi-Fi level (0–4) and RSSI. A separate request, never mixed with register reads. Network details of the answer (addresses, network name) are not kept. |
 | `async_close()` | Close the client-owned session. The async context manager also closes it. |
 
-Register definitions and encoding helpers live in
-[`aiowinet.registers`](src/aiowinet/registers.py).
+A `Register` (exported by `aiowinet`) describes one register: where it is, its
+scale and its limits. The registers of each board are in
+[`aiowinet.profiles`](src/aiowinet/profiles), and those of the stove in use in
+`stove.profile`.
 The caller remains responsible for an injected `aiohttp.ClientSession`.
 Each client sends one request at a time, with an idle gap of at least 100 ms
 after a read and 150 ms after a write or power toggle. Polling cannot interrupt
@@ -85,9 +87,11 @@ Each profile has its own status table (`StoveStatus`); every code maps to an
 retain their integer value with a label of `unknown_<code>`, `is_known=False`
 and the `unknown` activity. Active heating and ashpan cleaning are both `on`.
 An alarm is neither on nor off: the stove stopped and waits for the user.
-`StoveState` fields a profile does not provide are `None` (see
-[Profiles](#profiles)). Hydro stoves fill `water_temperature` and
-`water_target_temperature`; they are `None` on the others. In the `ram_eep_micronova` profile, off and unknown
+Every field of `StoveState` but the status is `None` when there is no value:
+the profile does not read it (see [Profiles](#profiles)), the stove has no
+such probe, or its board did not answer the module (a raw 255 in the `params`
+dialect). Hydro stoves fill `water_temperature` and
+`water_target_temperature`. In the `ram_eep_micronova` profile, off and unknown
 states zero stale power, flue temperature, and fan speed; a fan channel with an
 unsupported code is `None`, and the client refuses a write that would
 overwrite an unknown setting on the other channel.
@@ -223,8 +227,9 @@ per profile:
   running stove and the commands are still to be tried. Quarter degrees; no
   room probe reads `None`; power written 1–5, since 0 stops some boards; low
   pellets; 17 named alarms, in every status; turning off clears an alarm. Not
-  the IDRA 21 hydro: it is turned on and off through the power register (12), and register 1, which
-  this profile writes for on and off, has no known meaning there.
+  the IDRA 21 hydro: it is turned on and off through the power register (12),
+  and register 1, which this profile writes for on and off, has no known
+  meaning there.
 - `ram_eep_micronova`: the aiopelletstove 1.x map, for Micronova boards
   answering with RAM/EEPROM addresses (reported: Duepi EVO); flue
   temperature, current power, fan speed, fans 2 and 3, counters and the last
@@ -237,8 +242,8 @@ per profile:
 
 A stove "reported" in the table was seen by another project with the same
 answers; the library has not been tried on it. If the stove you use is
-missing, or a value looks wrong, please open an issue with the answers of
-your module (`key=020` for each category).
+missing, or a value looks wrong, please open an issue with a module report
+(see [Reporting a new stove](#reporting-a-new-stove)).
 
 Each board numbers its statuses its own way: a profile's status table
 (`StoveStatus`, `PowerState` for Micronova boards) gives each code a label and
@@ -251,8 +256,10 @@ are reported (`alarm_register`: `AlarmBits` or `AlarmCodes`).
 
 To try a stove the library does not know yet, build a `Profile` (for
 instance with `dataclasses.replace` on a close one) and pass it as
-`profile=`; a profile that does not hold together (a register the dialect
-needs is not read, clearing by power off without an absolute command...) is
+`profile=`; each register it reads fills the `StoveState` field of its name (or
+of its `field`), `absent` lists the raw values that mean "no value". A profile
+that does not hold together (the status, set point or power is not read, a
+register fills no field, clearing by power off without an absolute command...) is
 refused when it is built, with `PelletStoveValueError`. Once it works, please
 propose it upstream.
 
@@ -291,8 +298,9 @@ sources) or synthetic (`aiowinet.testing.synthetic`):
 They record the requests they receive and can reproduce quirks of real
 modules: stray data after the JSON body
 (`trailing_data`), an answer for another category (`wrong_category`), stale
-values (`freeze()`), slow answers (`delay`), HTTP errors (`status`) and
-rejected commands (`toggle_body`).
+values (`freeze()`), slow answers (`delay`), HTTP errors (`status`), answers
+that are not valid HTTP (`invalid_http`) and rejected commands
+(`toggle_body`).
 The fakes also answer discovery on 127.0.0.1, port `fake.discovery_port`,
 with `fake.module_id`; `discovery_answers = False` makes them silent. They
 answer the module settings (`key=019`) with `fake.settings` and the REST
@@ -305,7 +313,7 @@ To help support a stove that does not work yet, run a module report and attach
 the file to an issue, with the stove brand and model:
 
 ```sh
-pip install aiowinet
+pip install "aiowinet>=0.4.0"
 python -m aiowinet report 192.168.1.40 -o winet-report.json
 ```
 
@@ -315,9 +323,10 @@ categories 0 to 12 (`key=020`) and the two read-only REST endpoints
 request at a time, at most two per second. Wi-Fi passwords, network names
 and addresses are removed from the file, as well as every text value of
 `/api/id` (it holds the password of the module's own access point): check
-the file before you share it all the same. `--categories 2,11` reads fewer
-categories. For a stove in operation, a second report taken while it runs
-helps too.
+the file before you share it all the same. Version 0.3.0 could leave the
+module's address, or part of an answer, in the `error` fields.
+`--categories 2,11` reads fewer categories. For a stove in operation, a second
+report taken while it runs helps too.
 
 The summary at the top of the report, also printed when the command ends,
 names the dialect and the profile the library would read the stove with:
@@ -353,9 +362,10 @@ name: each profile has a signature (fields of the answer, register list),
 and a board no profile recognises is only read (see [Profiles](#profiles)).
 `params_model1` was verified on a real stove (Invicta Fontica 8, module
 firmware 0.42) and `ram_eep_micronova` is the map of aiopelletstove 1.x; the
-other profiles come from answers published by other projects. The status category is read last, because these modules seem to
-refresh from the stove only the categories they are asked for; the first
-state read reuses the category read to recognise the board (category 2).
+other profiles come from answers published by other projects. The status
+category is read last, because these modules seem to refresh from the stove
+only the categories they are asked for; the first state read reuses the
+category read to recognise the board (category 2).
 Requests use plain HTTP with no login handshake or internal retries. A
 timeout applies to each request, so operations spanning several categories
 can take longer than one timeout.

@@ -63,7 +63,7 @@ RAVELLI_FIELDS = {
 
 
 def test_model1_board_signature():
-    assert p.is_model1_board({**FONTICA_FIELDS, "name": "Poele salon", "params": []})
+    assert p.is_model1_board({**FONTICA_FIELDS, "name": "NO NAME", "params": []})
     assert not p.is_model1_board(RAVELLI_FIELDS)
     assert not p.is_model1_board({**FONTICA_FIELDS, "model": 2})
     assert not p.is_model1_board({**FONTICA_FIELDS, "tempDiv": 0.5})
