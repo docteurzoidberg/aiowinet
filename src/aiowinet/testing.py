@@ -354,6 +354,8 @@ class FakeStove:
     - ``api_answers``: answers of the REST ``GET /api/...`` endpoints, by path
       (such as ``/api/global``); a missing path answers ``{"result": false}``,
       as firmware 0.42 does.
+    - ``invalid_http``: raw bytes sent instead of an HTTP answer, by path; the
+      connection is then closed.
     - ``module_id``: identifier given in the UDP discovery answer, sent from
       ``discovery_port`` on 127.0.0.1; ``discovery_answers = False`` makes the
       fake ignore discovery.
@@ -381,6 +383,7 @@ class FakeStove:
         self.module_status: dict[str, Any] = dict(MODULE_STATUS)
         self.settings: dict[str, Any] | None = None
         self.api_answers: dict[str, Any] = {}
+        self.invalid_http: dict[str, bytes] = {}
         self.paths: list[tuple[str, str]] = []
         self.module_id = "WINET-0000F00D"
         self.discovery_answers = True
@@ -449,6 +452,10 @@ class FakeStove:
                 custom = await self.responder(request, data)
                 if custom is not None:
                     return custom
+            if request.path in self.invalid_http:
+                if request.transport is not None:
+                    request.transport.write(self.invalid_http[request.path])
+                return self.drop(request)
             if self.status != 200:
                 return web.Response(status=self.status)
             if self.body is not None:
@@ -720,11 +727,19 @@ class FakeRegistersStove(FakeStove):
     """A module answering in the "registers" dialect (Thermorossi boards).
 
     The register map comes from other projects, not from a real stove seen
-    through this library: see ``aiowinet.profiles.thermorossi``.
+    through this library: see ``aiowinet.profiles.thermorossi``. As on a real
+    module with firmware 0.73 (notarobot63/thermorossi-ha, issue 6), the
+    module settings are refused and the REST endpoints answer invalid HTTP;
+    the bytes sent here are made up.
     """
 
     def __init__(self, frames: dict[int, list[list[int]]] | None = None):
         super().__init__(REGISTERS_FRAMES if frames is None else frames)
+        self.module_status["fwVer"] = "0.73"
+        self.invalid_http = {
+            "/api/global": b"not found\r\n\r\n",
+            "/api/id": b"not found\r\n\r\n",
+        }
 
     def _rows(self, reg_id: int) -> list[list[int]]:
         return [

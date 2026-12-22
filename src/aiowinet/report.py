@@ -10,13 +10,17 @@ module web application does.
 
 Secrets and private details are removed before anything is written: Wi-Fi
 passwords and network names, addresses, and every text value of
-``/api/id`` (it holds the password of the module's own access point).
+``/api/id`` (it holds the password of the module's own access point). A failed
+read is described without the text of the exception, which quotes the address
+of the module and the start of its answer.
 """
 
 import argparse
 import asyncio
 import json
 import logging
+import os
+import re
 import sys
 import time
 from collections.abc import Mapping, Sequence
@@ -61,6 +65,11 @@ _PRIVATE_KEYS = frozenset(
 )
 # In /api/id, text values are kept only under these keys (lower case, substrings).
 _API_ID_KEPT_KEY_PARTS = ("ver", "fw", "model", "type")
+# IPv4 and MAC addresses in an answer that is not JSON.
+_ADDRESS = re.compile(
+    r"\b(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5})\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,11 +138,27 @@ def redact(value: Any, *, strict_text: bool = False) -> Any:
 
 
 def _redact_text(text: str) -> str:
-    """Raw text that is not JSON: kept short, and dropped if it may hold a secret."""
+    """Raw text that is not JSON: kept short, without addresses, and dropped if
+    it may hold a secret."""
     lowered = text.lower()
     if any(part in lowered for part in _SECRET_KEY_PARTS + ("ssid",)):
         return REDACTED
-    return text[:_MAX_TEXT]
+    return _ADDRESS.sub(REDACTED, text)[:_MAX_TEXT]
+
+
+def _describe_error(err: Exception) -> str:
+    """A failed read, without the text of the exception.
+
+    aiohttp quotes the address of the module in it and, for an invalid HTTP
+    answer, the bytes received: from ``/api/id``, possibly a password.
+    """
+    name = type(err).__name__
+    if isinstance(err, aiohttp.ClientResponseError):
+        return f"{name}: invalid HTTP answer"
+    # Name resolution errors are negative numbers of another table.
+    if isinstance(err, OSError) and err.errno is not None and err.errno > 0:
+        return f"{name}: {os.strerror(err.errno)}"
+    return name
 
 
 async def _read(
@@ -157,7 +182,7 @@ async def _read(
             entry["http_status"] = response.status
             text = await response.text(errors="replace")
     except (aiohttp.ClientError, TimeoutError) as err:
-        entry["error"] = f"{type(err).__name__}: {err}"
+        entry["error"] = _describe_error(err)
         return entry
     finally:
         entry["elapsed_ms"] = round((time.monotonic() - started) * 1000)

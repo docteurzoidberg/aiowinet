@@ -1,19 +1,27 @@
 """The read-only module report (``python -m aiowinet report``)."""
 
+import errno
 import json
+import os
 
+import aiohttp
 import pytest
 
 from aiowinet import PelletStoveValueError
 from aiowinet.report import (
     DEFAULT_GAP,
     REDACTED,
+    _describe_error,
     async_report,
     main,
     redact,
     report_requests,
 )
-from aiowinet.testing import FakeParams079Stove, FakeParamsStove
+from aiowinet.testing import (
+    FakeParams079Stove,
+    FakeParamsStove,
+    FakeRegistersStove,
+)
 
 # Keys of every request that may act on a stove or a module.
 _COMMAND_KEYS = {"002", "022", "025", "026", "027", "098", "101"}
@@ -119,6 +127,44 @@ async def test_report_of_a_firmware_079_module():
     assert "s3cret" not in json.dumps(report)
 
 
+async def test_report_of_a_firmware_073_module():
+    # What the owner of a Thermorossi stove reported (thermorossi-ha issue 6).
+    async with FakeRegistersStove() as fake:
+        report = await async_report(fake.host, gap=0)
+        port = str(fake.port)
+    summary = report["summary"]
+    assert summary["firmware"] == "0.73"
+    assert summary["dialect"] == "registers"
+    assert summary["profile"] == "thermorossi"
+    assert summary["settings_served"] is False
+    assert summary["api_global_served"] is False
+    assert summary["api_id_served"] is False
+    assert summary["categories"]["1"] == "11 values"
+    assert summary["categories"]["4"] == "0 values"
+    assert [read["error"] for read in report["reads"][-2:]] == [
+        "ClientResponseError: invalid HTTP answer"
+    ] * 2
+    text = json.dumps(report)
+    assert "127.0.0.1" not in text
+    assert port not in text
+
+
+async def test_an_invalid_http_answer_is_not_quoted():
+    async with FakeParamsStove() as fake:
+        fake.invalid_http = {"/api/id": b'{"pwd": "s3cret"}\r\n\r\n'}
+        report = await async_report(fake.host, categories=[2], gap=0)
+    assert "s3cret" not in json.dumps(report)
+
+
+async def test_addresses_are_removed_from_an_answer_that_is_not_json():
+    async with FakeParamsStove() as fake:
+        fake.body = "<p>stove at 192.0.2.10, e0:98:06:00:00:01, firmware 0.42</p>"
+        report = await async_report(fake.host, categories=[2], gap=0)
+    assert {read["text"] for read in report["reads"]} == {
+        f"<p>stove at {REDACTED}, {REDACTED}, firmware 0.42</p>"
+    }
+
+
 async def test_an_unknown_board_gets_the_read_only_profile():
     async with FakeParamsStove() as fake:
         fake.model = 9
@@ -153,6 +199,29 @@ async def test_failed_reads_are_recorded():
 async def test_unreachable_module_is_recorded():
     report = await async_report("127.0.0.1:9", categories=[2], gap=0, request_timeout=1)
     assert all("error" in read for read in report["reads"])
+    assert "127.0.0.1" not in json.dumps(report)
+
+
+def test_a_system_error_keeps_its_cause_only():
+    error = aiohttp.ClientOSError(errno.ECONNREFUSED, "Cannot connect to 192.0.2.10")
+    assert _describe_error(error) == f"ClientOSError: {os.strerror(errno.ECONNREFUSED)}"
+
+
+async def test_a_name_that_does_not_resolve_is_not_quoted():
+    report = await async_report("stove.invalid", categories=[2], gap=0)
+    assert all("error" in read for read in report["reads"])
+    assert "stove.invalid" not in json.dumps(report)
+
+
+async def test_a_slow_module_is_recorded_as_a_timeout():
+    async with FakeParamsStove() as fake:
+        fake.delay = 1
+        report = await async_report(
+            fake.host, categories=[2], gap=0, request_timeout=0.05
+        )
+        host = fake.host
+    assert all("Timeout" in read["error"] for read in report["reads"])
+    assert host not in json.dumps(report)
 
 
 @pytest.mark.parametrize("host", ["", "http://x/", "a/b", "user@host"])

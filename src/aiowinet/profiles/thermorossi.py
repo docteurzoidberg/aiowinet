@@ -2,8 +2,11 @@
 
 The ``thermorossi`` profile is the register map of notarobot63's
 thermorossi-ha (MIT), ``const.py``, with the status table and alarm bits of
-the module web application. No stove has confirmed it through this library
-yet: reports from owners are welcome.
+the module web application. The author of thermorossi-ha read a real stove
+(firmware 0.73, off) with aiowinet 0.3.0 on 2026-12-22 and got the same values
+as in that integration (issue 6). It stays experimental: that is the same
+register map, and neither a running stove nor a command was tried. Reports
+from owners are welcome.
 
 What other projects report and is not used yet (facts only):
 

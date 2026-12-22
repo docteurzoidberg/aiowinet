@@ -35,6 +35,23 @@ async def test_state(registers_server):
     assert [req["category"] for req in registers_server.requests] == ["2", "1"]
 
 
+async def test_state_of_a_stove_that_is_off(registers_server):
+    # The values an owner read with aiowinet 0.3.0 on firmware 0.73, the same
+    # as in thermorossi-ha (issue 6): power level 0, which is never written.
+    for reg_id, value in {6: 1, 12: 0, 13: 2, 15: 156, 21: 23}.items():
+        registers_server.set_register(reg_id, value)
+    async with PelletStove(registers_server.host) as stove:
+        state = await stove.async_get_state()
+    assert state.power_state is ThermorossiStatus.OFF_1
+    assert state.power_state.is_off
+    assert state.flue_temperature == 23
+    assert state.target_temperature == 21.0
+    assert state.power_level == 0
+    assert state.fan_level == 2
+    assert state.alarms == frozenset()
+    assert state.low_pellets is False
+
+
 @pytest.mark.parametrize(
     "code,label,activity",
     [

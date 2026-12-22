@@ -166,6 +166,19 @@ All notable changes to this project are documented here. The format follows
   date; the per-profile details that were in the hand-written tables are kept
   as notes below them.
 
+### Fixed
+
+- **The module report no longer leaks what it promises to remove.** The
+  `error` of a failed read was the text of the aiohttp exception, which quotes
+  the address of the module and, when the answer is not valid HTTP, the start
+  of that answer (for `/api/id`, possibly a Wi-Fi password). It now gives the
+  kind of error only. Addresses are also removed from answers that are not
+  JSON. Reports made with 0.3.0 that hold an `error` should be checked before
+  they are shared. Reported by notarobot63 (thermorossi-ha issue 6).
+- `aiowinet.testing.FakeRegistersStove` answers like the module of that report:
+  firmware 0.73, invalid HTTP from `/api/global` and `/api/id`
+  (`FakeStove.invalid_http`, usable with every fake module).
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
