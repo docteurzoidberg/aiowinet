@@ -9,6 +9,7 @@ from ._profile import (
     PowerToggle,
     Profile,
 )
+from ._register import Register
 from .client import DEFAULT_POWER_GUARD, PelletStove
 from .dialects import PROFILES
 from .discovery import (
@@ -40,7 +41,6 @@ from .models import (
     StoveStatus,
 )
 from .profiles import ALARM_STATES, TOGGLE_BLOCKED_STATES, PowerState
-from .registers import Register
 
 __all__ = [
     "ALARM_STATES",

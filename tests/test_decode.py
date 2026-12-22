@@ -3,20 +3,21 @@ from dataclasses import replace
 import pytest
 
 from aiowinet import PelletStoveReadOnlyError, PelletStoveValueError
-from aiowinet import registers as r
+from aiowinet._fans import pack_fans, unpack_fans
+from aiowinet._register import Register, decode, encode
 from aiowinet.models import FanRegulation
-from aiowinet.registers import Register, decode, encode, pack_fans, unpack_fans
+from aiowinet.profiles import micronova as m
 
 
 @pytest.mark.parametrize(
     "reg,raw,expected",
     [
-        (r.AIR_TEMPERATURE, 43, 21.5),
-        (r.FLUE_TEMPERATURE, 88, 118),
-        (r.FAN_SPEED, 61, 860),
-        (r.STANDBY_MODE, 1, True),
-        (r.BUZZER, 0, False),
-        (r.BUZZER, 2, True),
+        (m.RAM_EEP_AIR_TEMPERATURE, 43, 21.5),
+        (m.RAM_EEP_FLUE_TEMPERATURE, 88, 118),
+        (m.RAM_EEP_FAN_SPEED, 61, 860),
+        (m.RAM_EEP_STANDBY_MODE, 1, True),
+        (m.RAM_EEP_BUZZER, 0, False),
+        (m.RAM_EEP_BUZZER, 2, True),
     ],
 )
 def test_decode_transforms(reg, raw, expected):
@@ -26,15 +27,15 @@ def test_decode_transforms(reg, raw, expected):
 @pytest.mark.parametrize(
     "reg,value",
     [
-        (r.TARGET_TEMPERATURE, 6),
-        (r.TARGET_TEMPERATURE, 41),
-        (r.POWER_LEVEL, 0),
-        (r.POWER_LEVEL, 6),
-        (r.POWER_LEVEL, 1.5),
-        (r.POWER_LEVEL, float("nan")),
-        (r.BUZZER, 2),
-        (r.FAN_REGULATION, 256),
-        (r.FAN_REGULATION, 7),
+        (m.RAM_EEP_TARGET_TEMPERATURE, 6),
+        (m.RAM_EEP_TARGET_TEMPERATURE, 41),
+        (m.RAM_EEP_POWER_LEVEL, 0),
+        (m.RAM_EEP_POWER_LEVEL, 6),
+        (m.RAM_EEP_POWER_LEVEL, 1.5),
+        (m.RAM_EEP_POWER_LEVEL, float("nan")),
+        (m.RAM_EEP_BUZZER, 2),
+        (m.RAM_EEP_FAN_REGULATION, 256),
+        (m.RAM_EEP_FAN_REGULATION, 7),
     ],
 )
 def test_invalid_write_values(reg, value):
@@ -44,11 +45,11 @@ def test_invalid_write_values(reg, value):
 
 def test_read_only_rejection():
     with pytest.raises(PelletStoveReadOnlyError):
-        encode(r.AIR_TEMPERATURE, 20)
+        encode(m.RAM_EEP_AIR_TEMPERATURE, 20)
 
 
 def test_inverse_transform():
-    register = replace(r.FAN_SPEED, read_only=False)
+    register = replace(m.RAM_EEP_FAN_SPEED, read_only=False)
     assert encode(register, 860) == 61
 
 

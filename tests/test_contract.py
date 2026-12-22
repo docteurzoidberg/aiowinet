@@ -27,7 +27,7 @@ from aiowinet import (
     Profile,
     StoveState,
 )
-from aiowinet import registers as r
+from aiowinet._register import Register
 from aiowinet.const import (
     API_KEY_GET_REGISTERS,
     API_KEY_GET_SETTINGS,
@@ -146,7 +146,7 @@ async def test_read_only_profile_sends_nothing(name: str) -> None:
 async def test_write_touches_only_its_register(
     name: str, field: str, setter: Setter, attr: str, value: Any
 ) -> None:
-    reg: r.Register | None = getattr(PROFILES[name], attr)
+    reg: Register | None = getattr(PROFILES[name], attr)
     async with _fake(name) as fake, PelletStove(fake.host) as stove:
         if reg is None:
             with pytest.raises(PelletStoveUnsupportedError):

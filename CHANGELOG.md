@@ -57,11 +57,10 @@ All notable changes to this project are documented here. The format follows
     `in_every_status`) or an `AlarmCodes` (register, table of numbers); it
     replaces `alarm_bits`, `alarm_names`, `alarms_in_every_status` (and the
     unreleased `alarm_codes`).
-  - Checked at construction: the status register is in `state_registers`;
-    for the dialects of this package, the set point, power level and alarm
-    registers too, and the registers the dialect reads in every state (a
-    custom `params` profile without a room temperature used to fail with a
-    `KeyError` when the state was read); clearing by power off needs an
+  - Checked at construction: the status, set point, power level and alarm
+    registers are in `state_registers`; each register read fills one field of
+    the state (a custom `params` profile without a room temperature used to
+    fail with a `KeyError` when the state was read: it reads `None`); clearing by power off needs an
     absolute command; alarm bits need names.
 - **Breaking:** profiles, status tables, registers and board signatures moved
   to `aiowinet.profiles`, one module per family of boards (`micronova`:
@@ -74,9 +73,12 @@ All notable changes to this project are documented here. The format follows
   `Register.name` (`PARAMS_AIR_TEMPERATURE`, was `dialects.params.ROOM_TEMPERATURE`;
   `RAM_EEP_*`, `RAVELLI_*`, `THERMOROSSI_*`); dialect objects are
   `RAM_EEP_DIALECT`, `PARAMS_DIALECT` and `REGISTERS_DIALECT` (were
-  `RAM_EEP`, `PARAMS`, `REGISTERS`). `aiowinet.registers` keeps its 1.x
-  names. Register names, profile names and set point bounds are unchanged;
+  `RAM_EEP`, `PARAMS`, `REGISTERS`). Register names, profile names and set point bounds are unchanged;
   each bound now cites its source.
+- **Breaking:** `aiowinet.registers` is removed. `Register` is exported by
+  `aiowinet`; the `ram_eep` registers are in `aiowinet.profiles.micronova`,
+  with a `RAM_EEP_` prefix (`registers.POWER_LEVEL` is
+  `RAM_EEP_POWER_LEVEL`). The encoding helpers are private.
 - `Profile.fan_regulation`: the register holding fans 2 and 3
   (`ram_eep_micronova`). `async_set_fan_regulation` uses it, and raises
   `PelletStoveUnsupportedError` for any profile without it, instead of
@@ -96,7 +98,7 @@ All notable changes to this project are documented here. The format follows
   its name, or of the new `Register.field`; `Register.absent` lists the raw
   values that mean "no value", `Register.zero_in` the activities in which the
   board keeps a stale value; `AlarmBits.high_register` holds alarm bits 16 and
-  up. A profile whose register fills no field is refused when it is built.
+  up.
 - **Breaking:** in the `params` dialect, a raw 255 (the stove board did not
   answer the module) reads as `None` for the temperatures, set points, power,
   room fan, stand-by mode and buzzer, instead of 127.5 C or power 255.

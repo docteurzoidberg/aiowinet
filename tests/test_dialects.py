@@ -12,15 +12,16 @@ from aiowinet import (
     PowerState,
     Profile,
 )
-from aiowinet import registers as r
+from aiowinet._register import Register
 from aiowinet.dialects import DIALECTS
 from aiowinet.dialects.base import RegisterKey
+from aiowinet.profiles import micronova as m
 
 
 async def test_dialect_is_detected_on_first_read(ram_eep_server):
     async with PelletStove(ram_eep_server.host) as stove:
         assert stove.dialect is None
-        await stove.async_read(r.POWER_STATE)
+        await stove.async_read(m.RAM_EEP_POWER_STATE)
         assert stove.dialect == "ram_eep"
 
 
@@ -34,7 +35,7 @@ async def test_unknown_answer_format(ram_eep_server):
     ram_eep_server.body = '{"something": 1}'
     async with PelletStove(ram_eep_server.host) as stove:
         with pytest.raises(PelletStoveUnsupportedDialectError, match="Unknown"):
-            await stove.async_read(r.POWER_STATE)
+            await stove.async_read(m.RAM_EEP_POWER_STATE)
 
 
 @pytest.mark.parametrize("name", ["rest_api", "nonsense"])
@@ -48,10 +49,10 @@ def test_forced_dialect_is_known_before_any_read(name):
     assert PelletStove("stove.example", dialect=name).dialect == name
 
 
-_TOY_POWER_STATE = r.Register("power_state", "ram", 0, read_only=True)
+_TOY_POWER_STATE = Register("power_state", "ram", 0, read_only=True)
 # Register names are free: the profile says what each setting is.
-_TOY_SET_POINT = r.Register("wanted", "ram", 1, fmt=float, scale=0.5)
-_TOY_POWER = r.Register("heat", "ram", 2)
+_TOY_SET_POINT = Register("wanted", "ram", 1, fmt=float, scale=0.5)
+_TOY_POWER = Register("heat", "ram", 2)
 _TOY_PROFILE = Profile(
     name="toy_board",
     dialect="toy",
@@ -82,7 +83,7 @@ class _ToyDialect:
         assert isinstance(rows, list)
         return {("ram", reg_id): value for reg_id, value in rows}
 
-    def write_request(self, reg: r.Register, raw: int) -> dict[str, str]:
+    def write_request(self, reg: Register, raw: int) -> dict[str, str]:
         return {"key": "002", "regId": str(reg.reg_id), "value": str(raw)}
 
 

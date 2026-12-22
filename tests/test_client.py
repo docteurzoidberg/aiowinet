@@ -21,7 +21,7 @@ from aiowinet import (
     PowerResult,
     PowerState,
 )
-from aiowinet import registers as r
+from aiowinet.profiles import micronova as m
 from aiowinet.testing import FakeStove
 
 
@@ -67,7 +67,7 @@ async def test_concurrent_poll_power_and_write_never_overlap(ram_eep_server):
         await asyncio.gather(
             stove.async_get_state(),
             stove.async_set_power(True),
-            stove.async_write(r.TARGET_TEMPERATURE, 24),
+            stove.async_write(m.RAM_EEP_TARGET_TEMPERATURE, 24),
         )
     assert ram_eep_server.peak == 1
 
@@ -75,10 +75,10 @@ async def test_concurrent_poll_power_and_write_never_overlap(ram_eep_server):
 async def test_requests_observe_minimum_idle_gaps(ram_eep_server):
     ram_eep_server.delay = 0.025
     async with PelletStove(ram_eep_server.host) as stove, asyncio.timeout(5):
-        await stove.async_read(r.POWER_STATE)
-        await stove.async_write(r.TARGET_TEMPERATURE, 24)
+        await stove.async_read(m.RAM_EEP_POWER_STATE)
+        await stove.async_write(m.RAM_EEP_TARGET_TEMPERATURE, 24)
         await stove.async_toggle_power()
-        await stove.async_read(r.POWER_STATE)
+        await stove.async_read(m.RAM_EEP_POWER_STATE)
 
     timings = ram_eep_server.timings
     assert [key for key, _, _ in timings] == ["020", "002", "020", "022", "020"]
@@ -94,7 +94,7 @@ async def test_requests_observe_minimum_idle_gaps(ram_eep_server):
         (PelletStove.async_set_power, (True,), [("020", "2"), ("022", None)]),
         (
             PelletStove.async_write,
-            (r.TARGET_TEMPERATURE, 24),
+            (m.RAM_EEP_TARGET_TEMPERATURE, 24),
             [("002", None), ("020", "2")],
         ),
         (
@@ -121,7 +121,7 @@ async def test_concurrent_read_cannot_interleave_with_command(
     async def concurrent_read(stove):
         await command_started.wait()
         read_started.set()
-        await stove.async_read(r.TOTAL_HOURS)
+        await stove.async_read(m.RAM_EEP_TOTAL_HOURS)
 
     ram_eep_server.responder = respond
     # The profile is given so that no detection read precedes the command.
@@ -182,7 +182,7 @@ async def test_simultaneous_fan_writes_preserve_both_channels(ram_eep_server):
             stove.async_set_fan_regulation("fan2", "4"),
             stove.async_set_fan_regulation("fan3", "1"),
         )
-        assert await stove.async_read(r.FAN_REGULATION) == 20
+        assert await stove.async_read(m.RAM_EEP_FAN_REGULATION) == 20
 
 
 @pytest.mark.parametrize(
@@ -200,27 +200,27 @@ async def test_bad_responses_are_typed_errors(ram_eep_server, body):
     ram_eep_server.body = body
     async with PelletStove(ram_eep_server.host) as stove:
         with pytest.raises(PelletStoveResponseError):
-            await stove.async_read(r.AIR_TEMPERATURE)
+            await stove.async_read(m.RAM_EEP_AIR_TEMPERATURE)
 
 
 async def test_transport_errors(ram_eep_server):
     ram_eep_server.delay = 0.5
     async with PelletStove(ram_eep_server.host, timeout=0.1) as stove:
         with pytest.raises(PelletStoveConnectionError):
-            await stove.async_read(r.AIR_TEMPERATURE)
+            await stove.async_read(m.RAM_EEP_AIR_TEMPERATURE)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     async with PelletStove(f"127.0.0.1:{port}") as stove:
         with pytest.raises(PelletStoveConnectionError):
-            await stove.async_read(r.AIR_TEMPERATURE)
+            await stove.async_read(m.RAM_EEP_AIR_TEMPERATURE)
 
 
 async def test_missing_counter_high_byte_is_rejected(ram_eep_server):
     ram_eep_server.body = '{"eep": [[1, 234, 1]], "ram": []}'
     async with PelletStove(ram_eep_server.host) as stove:
         with pytest.raises(PelletStoveResponseError):
-            await stove.async_read(r.TOTAL_HOURS)
+            await stove.async_read(m.RAM_EEP_TOTAL_HOURS)
 
 
 @pytest.mark.parametrize("operation", ["write", "toggle"])
@@ -229,7 +229,7 @@ async def test_device_rejection(ram_eep_server, operation):
     async with PelletStove(ram_eep_server.host, dialect="ram_eep") as stove:
         with pytest.raises(PelletStoveRejectedError):
             if operation == "write":
-                await stove.async_write(r.POWER_LEVEL, 3)
+                await stove.async_write(m.RAM_EEP_POWER_LEVEL, 3)
             else:
                 await stove.async_toggle_power()
 
@@ -237,12 +237,13 @@ async def test_device_rejection(ram_eep_server, operation):
 async def test_injected_session_remains_open(ram_eep_server):
     async with aiohttp.ClientSession() as session:
         async with PelletStove(ram_eep_server.host, session=session) as stove:
-            assert await stove.async_read(r.TARGET_TEMPERATURE) == 23
+            assert await stove.async_read(m.RAM_EEP_TARGET_TEMPERATURE) == 23
         assert not session.closed
 
 
 @pytest.mark.parametrize(
-    "register,value,raw", [(r.TARGET_TEMPERATURE, 24, 24), (r.STANDBY_MODE, False, 0)]
+    "register,value,raw",
+    [(m.RAM_EEP_TARGET_TEMPERATURE, 24, 24), (m.RAM_EEP_STANDBY_MODE, False, 0)],
 )
 async def test_write_returns_confirmed_readback(ram_eep_server, register, value, raw):
     async with PelletStove(ram_eep_server.host, dialect="ram_eep") as stove:
@@ -282,7 +283,7 @@ async def test_http_status_failure_is_a_response_error(ram_eep_server, status):
     ram_eep_server.status = status
     async with PelletStove(ram_eep_server.host) as stove:
         with pytest.raises(PelletStoveResponseError, match=str(status)) as err:
-            await stove.async_read(r.POWER_STATE)
+            await stove.async_read(m.RAM_EEP_POWER_STATE)
     assert not isinstance(err.value, PelletStoveConnectionError)
 
 
@@ -389,7 +390,7 @@ async def test_failed_power_read_sends_no_toggle(ram_eep_server):
 async def test_trailing_data_after_json_is_ignored(ram_eep_server, trailing):
     ram_eep_server.trailing_data = trailing
     async with PelletStove(ram_eep_server.host) as stove:
-        assert await stove.async_read(r.TARGET_TEMPERATURE) == 23
+        assert await stove.async_read(m.RAM_EEP_TARGET_TEMPERATURE) == 23
 
 
 async def test_trailing_data_after_toggle_acknowledgement_is_ignored(ram_eep_server):
