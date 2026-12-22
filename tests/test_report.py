@@ -1,5 +1,6 @@
 """The read-only module report (``python -m aiowinet report``)."""
 
+import asyncio
 import errno
 import json
 import os
@@ -7,7 +8,7 @@ import os
 import aiohttp
 import pytest
 
-from aiowinet import PelletStoveValueError
+from aiowinet import PelletStoveConnectionError, PelletStoveValueError
 from aiowinet.report import (
     DEFAULT_GAP,
     REDACTED,
@@ -44,6 +45,7 @@ def test_requests_are_reads_only():
     ]
 
 
+@pytest.mark.real_pauses
 def test_default_rhythm_is_at_most_two_requests_per_second():
     assert DEFAULT_GAP >= 0.5
 
@@ -316,10 +318,14 @@ async def test_failed_reads_are_recorded():
     assert {read["http_status"] for read in report["reads"]} == {500}
 
 
-async def test_unreachable_module_is_recorded():
-    report = await async_report("127.0.0.1:9", categories=[2], gap=0, request_timeout=1)
-    assert all("error" in read for read in report["reads"])
-    assert "127.0.0.1" not in json.dumps(report)
+async def test_an_address_where_nothing_answers_is_given_up(closed_port):
+    seen = []
+    with pytest.raises(PelletStoveConnectionError, match="no answer") as caught:
+        await async_report(
+            closed_port, gap=0, progress=lambda number, _, __: seen.append(number)
+        )
+    assert seen == [1, 2]
+    assert "127.0.0.1" not in str(caught.value)
 
 
 def test_a_system_error_keeps_its_cause_only():
@@ -327,21 +333,38 @@ def test_a_system_error_keeps_its_cause_only():
     assert _describe_error(error) == f"ClientOSError: {os.strerror(errno.ECONNREFUSED)}"
 
 
-async def test_a_name_that_does_not_resolve_is_not_quoted():
-    report = await async_report("stove.invalid", categories=[2], gap=0)
-    assert all("error" in read for read in report["reads"])
-    assert "stove.invalid" not in json.dumps(report)
+async def test_a_name_that_does_not_resolve_is_not_quoted(no_dns):
+    with pytest.raises(PelletStoveConnectionError, match="no answer") as caught:
+        await async_report("stove.invalid", gap=0)
+    assert "stove.invalid" not in str(caught.value)
 
 
-async def test_a_slow_module_is_recorded_as_a_timeout():
+async def test_a_silent_module_is_given_up():
     async with FakeParamsStove() as fake:
-        fake.delay = 1
-        report = await async_report(
-            fake.host, categories=[2], gap=0, request_timeout=0.05
-        )
+        fake.delay = 0.3
+        with pytest.raises(PelletStoveConnectionError, match="Timeout") as caught:
+            await async_report(fake.host, gap=0, request_timeout=0.05)
+        assert fake.host not in str(caught.value)
+
+
+async def test_a_read_without_an_answer_does_not_stop_the_others():
+    async def responder(request, data):
+        if data.get("key") in ("019", "020"):
+            return FakeParamsStove.drop(request)
+        return None
+
+    async with FakeParamsStove() as fake:
+        fake.responder = responder
+        report = await async_report(fake.host, categories=[2, 11], gap=0)
         host = fake.host
-    assert all("Timeout" in read["error"] for read in report["reads"])
+    assert len(report["reads"]) == 6
+    assert sum("error" in read for read in report["reads"]) >= 3
     assert host not in json.dumps(report)
+
+
+async def test_a_request_timeout_that_never_ends_is_refused():
+    with pytest.raises(PelletStoveValueError, match="request_timeout"):
+        await async_report("192.0.2.1", request_timeout=0)
 
 
 @pytest.mark.parametrize("host", ["", "http://x/", "a/b", "user@host"])
@@ -350,19 +373,74 @@ async def test_invalid_host(host):
         await async_report(host)
 
 
-def test_command_line_writes_the_report(tmp_path, capsys):
-    import asyncio
+async def _run(host, *arguments):
+    return await asyncio.to_thread(main, [host, "--categories", "2", *arguments])
 
-    async def serve_and_run():
-        async with FakeParamsStove() as fake:
-            output = tmp_path / "report.json"
-            code = await asyncio.to_thread(
-                main, [fake.host, "-o", str(output), "--categories", "2"]
-            )
-            return code, output
 
-    code, output = asyncio.run(serve_and_run())
-    assert code == 0
-    report = json.loads(output.read_text())
+async def test_command_line_writes_the_report(tmp_path, capsys):
+    output = tmp_path / "report.json"
+    async with FakeParamsStove() as fake:
+        assert await _run(fake.host, "-o", str(output)) == 0
+    report = json.loads(output.read_text(encoding="utf-8"))
     assert report["summary"]["dialect"] == "params"
-    assert '"dialect": "params"' in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert '"dialect": "params"' in err
+    assert "[1/5] POST /ajax/get-status" in err
+    assert "[5/5] GET /api/id" in err
+
+
+@pytest.mark.parametrize("before", [None, "an older report"])
+async def test_command_line_without_an_answer(tmp_path, capsys, closed_port, before):
+    output = tmp_path / "report.json"
+    if before is not None:
+        output.write_text(before)
+    assert await _run(closed_port, "-o", str(output)) == 1
+    assert "no answer from this address" in capsys.readouterr().err
+    # Neither an empty file left behind, nor an older report lost.
+    assert (output.read_text() if output.exists() else None) == before
+
+
+async def test_command_line_checks_the_file_before_it_reads(tmp_path, capsys):
+    async with FakeParamsStove() as fake:
+        code = await _run(fake.host, "-o", str(tmp_path / "missing" / "report.json"))
+        assert fake.paths == []
+    assert code == 1
+    assert "cannot write" in capsys.readouterr().err
+
+
+async def test_command_line_shows_a_report_it_could_not_write(tmp_path, capsys):
+    folder = tmp_path / "reports"
+    folder.mkdir()
+
+    async def responder(request, data):
+        # The folder goes away during the reads.
+        if folder.exists():
+            (folder / "report.json").unlink()
+            folder.rmdir()
+        return None
+
+    async with FakeParamsStove() as fake:
+        fake.responder = responder
+        assert await _run(fake.host, "-o", str(folder / "report.json")) == 1
+    printed = capsys.readouterr()
+    assert "cannot write" in printed.err
+    assert json.loads(printed.out)["summary"]["dialect"] == "params"
+
+
+async def test_command_line_output_fits_any_encoding(capsys):
+    async with FakeParams079Stove() as fake:
+        fake.answer_fields = {**fake.answer_fields, "stoveName": "Печь"}
+        assert await _run(fake.host) == 0
+    out = capsys.readouterr().out
+    assert out.isascii()
+    assert "Печь" in json.dumps(json.loads(out), ensure_ascii=False)
+
+
+async def test_command_line_when_every_read_fails(capsys):
+    async def responder(request, data):
+        return FakeParamsStove.drop(request)
+
+    async with FakeParamsStove() as fake:
+        fake.responder = responder
+        assert await _run(fake.host) == 1
+    assert "answered none of the reads" in capsys.readouterr().err

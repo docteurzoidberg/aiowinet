@@ -25,7 +25,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
@@ -40,9 +40,15 @@ from .const import (
     PATH_GET_STATUS,
 )
 from .dialects import DIALECTS, Dialect
-from .exceptions import PelletStoveError, PelletStoveValueError
+from .exceptions import (
+    PelletStoveConnectionError,
+    PelletStoveError,
+    PelletStoveValueError,
+)
 
 DEFAULT_CATEGORIES = tuple(range(13))
+# Reads without any answer after which the address is given up.
+_SILENT_READS = 2
 DEFAULT_GAP = 0.5
 DEFAULT_TIMEOUT = 5.0
 REDACTED = "<redacted>"
@@ -193,7 +199,8 @@ async def _read(
     base: str,
     request: ReportRequest,
     client_timeout: aiohttp.ClientTimeout,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], bool]:
+    """The entry of one read, and whether something answered at this address."""
     entry: dict[str, Any] = {"request": request.label}
     started = time.monotonic()
     try:
@@ -210,16 +217,17 @@ async def _read(
             text = await response.text(errors="replace")
     except (aiohttp.ClientError, TimeoutError) as err:
         entry["error"] = _describe_error(err)
-        return entry
+        silent = isinstance(err, (aiohttp.ClientConnectorError, TimeoutError))
+        return entry, not silent
     finally:
         entry["elapsed_ms"] = round((time.monotonic() - started) * 1000)
     try:
         answer = parse_json(text)
     except ValueError as err:
         entry["not_json"] = _describe_text(text, err)
-        return entry
+        return entry, True
     entry["answer"] = redact(answer, strict=request.path == "/api/id")
-    return entry
+    return entry, True
 
 
 def summarize(entries: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -302,13 +310,20 @@ async def async_report(
     gap: float = DEFAULT_GAP,
     request_timeout: float = DEFAULT_TIMEOUT,
     session: aiohttp.ClientSession | None = None,
+    progress: Callable[[int, int, str], None] | None = None,
 ) -> dict[str, Any]:
     """Read the module and return the report (secrets already removed).
 
     ``gap`` is the pause between the end of an answer and the next request;
     ``request_timeout`` applies to each request.
-    A failed read is recorded in the report and does not stop the others.
+    A failed read is recorded in the report and does not stop the others, but
+    when nothing answers the first two reads (connection refused or timeout),
+    ``PelletStoveConnectionError`` is raised instead of trying the others.
+    ``progress`` is called before each read with its number, the number of
+    reads and what is read.
     """
+    if not request_timeout > 0:
+        raise PelletStoveValueError("request_timeout must be positive")
     if not gap >= 0:
         raise PelletStoveValueError("gap must be zero or positive")
     base = base_url(host)
@@ -316,11 +331,22 @@ async def async_report(
     owned = session is None
     session = session or aiohttp.ClientSession()
     entries: list[dict[str, Any]] = []
+    requests = report_requests(categories)
+    answered = False
     try:
-        for index, request in enumerate(report_requests(categories)):
+        for index, request in enumerate(requests):
             if index:
                 await asyncio.sleep(gap)
-            entries.append(await _read(session, base, request, client_timeout))
+            if progress is not None:
+                progress(index + 1, len(requests), request.label)
+            entry, heard = await _read(session, base, request, client_timeout)
+            entries.append(entry)
+            answered |= heard
+            if not answered and len(entries) == _SILENT_READS:
+                raise PelletStoveConnectionError(
+                    "no answer from this address: check it, and that the stove has"
+                    f" power and is on the network ({entry['error']})"
+                )
     finally:
         if owned:
             await session.close()
@@ -372,17 +398,64 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING)
+    # Before the reads: a file that cannot be written must not waste them.
+    created = args.output is not None and not os.path.exists(args.output)
+    if args.output is not None:
+        try:
+            with open(args.output, "a", encoding="utf-8"):
+                pass
+        except OSError as err:
+            print(f"error: {_cannot_write(args.output, err)}", file=sys.stderr)
+            return 1
+    done = False
     try:
-        report = asyncio.run(async_report(args.host, categories=args.categories))
+        report = asyncio.run(
+            async_report(
+                args.host,
+                categories=args.categories,
+                gap=DEFAULT_GAP,
+                progress=_show,
+            )
+        )
+        done = True
+    except PelletStoveConnectionError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
     except PelletStoveError as err:
         print(f"error: {err}", file=sys.stderr)
         return 2
-    text = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
-    if args.output:
-        with open(args.output, "w", encoding="utf-8") as file:
-            file.write(text)
-        print(f"Report written to {args.output}", file=sys.stderr)
+    finally:
+        if created and not done:
+            os.unlink(args.output)  # the empty file made above
+    code = 0
+    if args.output is None:
+        _print_report(report)
     else:
-        sys.stdout.write(text)
+        try:
+            with open(args.output, "w", encoding="utf-8") as file:
+                json.dump(report, file, indent=2, ensure_ascii=False)
+                file.write("\n")
+            print(f"Report written to {args.output}", file=sys.stderr)
+        except OSError as err:
+            # The reads are done: show the report rather than lose it.
+            print(f"error: {_cannot_write(args.output, err)}", file=sys.stderr)
+            _print_report(report)
+            code = 1
     print(json.dumps(report["summary"], indent=2), file=sys.stderr)
-    return 0
+    if not any("http_status" in read for read in report["reads"]):
+        print("error: the module answered none of the reads", file=sys.stderr)
+        code = 1
+    return code
+
+
+def _show(number: int, total: int, label: str) -> None:
+    print(f"[{number}/{total}] {label}", file=sys.stderr, flush=True)
+
+
+def _cannot_write(path: str, err: OSError) -> str:
+    return f"cannot write {path}: {err.strerror or type(err).__name__}"
+
+
+def _print_report(report: Mapping[str, Any]) -> None:
+    # Escaped: the encoding of a redirected output may not have every character.
+    print(json.dumps(report, indent=2))

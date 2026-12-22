@@ -60,6 +60,7 @@ async def test_status_category_is_read_last_on_later_polls(ram_eep_server):
     assert keys(ram_eep_server) == [("020", cat) for cat in ("11", "5", "2", "11", "2")]
 
 
+@pytest.mark.real_pauses
 async def test_concurrent_poll_power_and_write_never_overlap(ram_eep_server):
     ram_eep_server.power_state = PowerState.OFF
     ram_eep_server.delay = 0.01
@@ -75,6 +76,7 @@ async def test_concurrent_poll_power_and_write_never_overlap(ram_eep_server):
     assert ram_eep_server.peak == 1
 
 
+@pytest.mark.real_pauses
 async def test_requests_observe_minimum_idle_gaps(ram_eep_server):
     ram_eep_server.delay = 0.025
     async with (
@@ -181,6 +183,7 @@ async def test_fan_write_preserves_other_channel(
     ]
 
 
+@pytest.mark.real_pauses
 async def test_simultaneous_fan_writes_preserve_both_channels(ram_eep_server):
     ram_eep_server.set_register(126, 98)
     async with PelletStove(ram_eep_server.host, profile="ram_eep_micronova") as stove:
@@ -272,6 +275,7 @@ async def test_write_returns_confirmed_readback(ram_eep_server, register, value,
     ]
 
 
+@pytest.mark.real_pauses
 async def test_concurrent_power_commands_serialise_when_readback_is_immediate(
     ram_eep_server,
 ):
@@ -446,6 +450,7 @@ async def test_a_closed_session_is_a_connection_error(params_server):
     assert stove.pending_power is None
 
 
+@pytest.mark.real_pauses
 async def test_a_session_closed_just_before_a_command_leaves_no_guard(params_server):
     params_server.power_state = PowerState.OFF
     session = aiohttp.ClientSession()

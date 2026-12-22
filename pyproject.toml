@@ -34,6 +34,10 @@ dev = ["pytest>=8", "pytest-asyncio>=0.24", "mypy>=1.13", "ruff==0.17.7", "build
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+markers = [
+    "real_pauses: keep the pauses a real module needs between two requests",
+]
+addopts = "--strict-markers"
 
 [tool.mypy]
 strict = true

@@ -150,6 +150,7 @@ async def test_a_refused_connection_leaves_no_guard():
     assert toggles(fake) == 0
 
 
+@pytest.mark.real_pauses
 async def test_a_command_given_up_before_it_leaves_has_no_guard():
     async with FakeParamsStove() as fake, PelletStove(fake.host) as stove:
         fake.power_state = PowerState.OFF

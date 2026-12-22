@@ -46,6 +46,11 @@ All notable changes to this project are documented here. The format follows
 - `timeout` must be positive (`PelletStoveValueError`): 0 meant no limit at all.
 - A closed session raises `PelletStoveConnectionError`, not `RuntimeError`.
 - `ram_eep_micronova` says where it comes from: aiopelletstove 1.x, by Voluzi.
+- `python -m aiowinet report` shows each read, gives up after two reads when
+  nothing answers at the address (exit code 1) instead of writing an empty report
+  a minute and a half later, and checks that the output file can be written before
+  it reads. Its standard output is plain ASCII, for Windows consoles.
+  `async_report` raises `PelletStoveConnectionError` in that case.
 
 ## [0.4.1] - 2026-12-23
 

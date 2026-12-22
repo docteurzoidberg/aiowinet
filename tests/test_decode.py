@@ -81,7 +81,7 @@ def _writable_registers():
                 yield pytest.param(reg, id=f"{profile.name}-{reg.name}")
 
 
-@pytest.mark.parametrize("reg", _writable_registers())
+@pytest.mark.parametrize("reg", list(_writable_registers()))
 def test_every_value_read_can_be_written_back(reg):
     checked = 0
     for raw in range(reg.raw_max + 1):
