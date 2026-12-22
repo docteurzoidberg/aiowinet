@@ -11,7 +11,6 @@ from aiowinet import (
     PelletStoveValueError,
     PowerState,
     Profile,
-    StoveState,
 )
 from aiowinet import registers as r
 from aiowinet.dialects import DIALECTS
@@ -50,14 +49,17 @@ def test_forced_dialect_is_known_before_any_read(name):
 
 
 _TOY_POWER_STATE = r.Register("power_state", "ram", 0, read_only=True)
+# Register names are free: the profile says what each setting is.
+_TOY_SET_POINT = r.Register("wanted", "ram", 1, fmt=float, scale=0.5)
+_TOY_POWER = r.Register("heat", "ram", 2)
 _TOY_PROFILE = Profile(
     name="toy_board",
     dialect="toy",
     status=PowerState,
     power_state=_TOY_POWER_STATE,
-    target_temperature=r.Register("target_temperature", "ram", 1),
-    power_level=r.Register("power_level", "ram", 2),
-    state_registers=(_TOY_POWER_STATE,),
+    target_temperature=_TOY_SET_POINT,
+    power_level=_TOY_POWER,
+    state_registers=(_TOY_POWER_STATE, _TOY_SET_POINT, _TOY_POWER),
 )
 
 
@@ -83,34 +85,18 @@ class _ToyDialect:
     def write_request(self, reg: r.Register, raw: int) -> dict[str, str]:
         return {"key": "002", "regId": str(reg.reg_id), "value": str(raw)}
 
-    def build_state(
-        self, profile: Profile, values: Mapping[str, r.Value], include_diagnostics: bool
-    ) -> StoveState:
-        return StoveState(
-            air_temperature=0.0,
-            flue_temperature=0,
-            power_state=profile.status(int(values["power_state"])),
-            current_power=0,
-            fan_speed=0,
-            target_temperature=20.5,
-            power_level=1,
-            standby_mode=None,
-            buzzer=None,
-            enable_fan=None,
-            fan2_regulation=None,
-            fan3_regulation=None,
-        )
-
 
 async def test_a_new_dialect_plugs_in(ram_eep_server, monkeypatch):
     monkeypatch.setitem(DIALECTS, "toy", _ToyDialect())
-    ram_eep_server.body = '{"toy": [[0, 4]]}'
+    ram_eep_server.body = '{"toy": [[0, 4], [1, 41], [2, 3]]}'
     async with PelletStove(ram_eep_server.host) as stove:
         state = await stove.async_get_state()
         assert stove.dialect == "toy"
         assert stove.profile == _TOY_PROFILE
         assert state.power_state == PowerState.RUNNING
         assert state.target_temperature == 20.5
+        assert state.power_level == 3
+        assert state.air_temperature is None
         assert state.buzzer is None
         with pytest.raises(PelletStoveUnsupportedError):
             await stove.async_set_fan_regulation("fan2", "4")

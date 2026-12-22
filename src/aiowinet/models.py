@@ -133,37 +133,51 @@ class FanRegulation(StrEnum):
     AUTO = "auto"
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class StoveState:
-    # None when the stove has no room probe (Thermorossi boards report 0).
-    air_temperature: float | None
-    flue_temperature: int | None
+    """What the stove reports, read with its profile.
+
+    ``None`` always means "no value": the profile does not read it, the stove
+    has no such probe, or its board did not answer the module. Only the status
+    is always there.
+    """
+
     power_state: StoveStatus
-    current_power: int | None
-    fan_speed: int | None
-    target_temperature: float
-    power_level: int
-    standby_mode: bool | None
-    buzzer: bool | None
-    enable_fan: bool | None
-    fan2_regulation: FanRegulation | None
-    fan3_regulation: FanRegulation | None
+    # Alarms in progress, empty when there is none.
+    alarms: frozenset[StoveAlarm] | None = None
+    # Number of the last alarm, kept after it (``ram_eep_micronova``).
     last_alarm: int | None = None
+
+    # Temperatures and set points, in degrees C; water on hydro stoves only.
+    air_temperature: float | None = None
+    target_temperature: float | None = None
+    flue_temperature: int | None = None
+    water_temperature: float | None = None
+    water_target_temperature: float | None = None
+
+    # Heating power: the level asked for, and the one the stove is at.
+    power_level: int | None = None
+    current_power: int | None = None
+
+    # Speed of the flue gas extractor, in revolutions per minute.
+    fan_speed: int | None = None
+    # Room fan, set in percent (``params_model1``) or by level (Thermorossi).
+    room_fan: int | None = None
+    fan_level: int | None = None
+    # Room fan on or off, and fans 2 and 3 (``ram_eep_micronova``).
+    enable_fan: bool | None = None
+    fan2_regulation: FanRegulation | None = None
+    fan3_regulation: FanRegulation | None = None
+
+    standby_mode: bool | None = None
+    buzzer: bool | None = None
+    # Pellet reserve low or empty, for boards that sense it.
+    low_pellets: bool | None = None
+
+    # Counters, read with the diagnostics.
     total_hours: int | None = None
     partial_hours: int | None = None
     ignition_count: int | None = None
-    # Decoded alarms, empty outside alarm states; None when the dialect has none.
-    alarms: frozenset[StoveAlarm] | None = None
-    # Room fan setting in percent, for dialects that have one.
-    room_fan: int | None = None
-    # Room fan level setting (Thermorossi boards: 1 to 6).
-    fan_level: int | None = None
-    # Pellet reserve reported low or empty, for boards that sense it.
-    low_pellets: bool | None = None
-    # Water of hydro stoves (degrees C): temperature and set point; None on
-    # stoves without water or whose profile does not read it.
-    water_temperature: float | None = None
-    water_target_temperature: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

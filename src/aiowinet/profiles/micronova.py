@@ -82,24 +82,35 @@ MICRONOVA_ALARM_NAMES = (
 
 # ---------------------------------------------------------------- ram_eep map
 
+# aiopelletstove 1.x gives 0 for these values when the stove is off or in an
+# unknown status: the board keeps the last ones.
+_STALE_WHEN_OFF = frozenset({Activity.OFF, Activity.UNKNOWN})
 
 RAM_EEP_AIR_TEMPERATURE = Register(
     "air_temperature", "ram", 1, fmt=float, read_only=True, scale=0.5
 )
 RAM_EEP_FLUE_TEMPERATURE = Register(
-    "flue_temperature", "ram", 2, read_only=True, offset=30
+    "flue_temperature", "ram", 2, read_only=True, offset=30, zero_in=_STALE_WHEN_OFF
 )
 RAM_EEP_POWER_STATE = Register("power_state", "ram", 33, read_only=True)
 # Alarm bits of Bestove boards (bit 0 first, as MICRONOVA_ALARM_NAMES); other boards
 # of this dialect report the last alarm in EEPROM 224 instead.
 RAM_EEP_ALARM_BITS = Register("alarm_bits", "ram", 51, read_only=True)
-RAM_EEP_CURRENT_POWER = Register("current_power", "ram", 52, read_only=True)
+RAM_EEP_CURRENT_POWER = Register(
+    "current_power", "ram", 52, read_only=True, zero_in=_STALE_WHEN_OFF
+)
 RAM_EEP_FAN_SPEED = Register(
-    "fan_speed", "ram", 55, read_only=True, scale=10, offset=250
+    "fan_speed",
+    "ram",
+    55,
+    read_only=True,
+    scale=10,
+    offset=250,
+    zero_in=_STALE_WHEN_OFF,
 )
 # Set point bounds of the aiopelletstove 1.x map.
 RAM_EEP_TARGET_TEMPERATURE = Register(
-    "target_temperature", "eep", 125, minimum=7, maximum=40
+    "target_temperature", "eep", 125, fmt=float, minimum=7, maximum=40
 )
 RAM_EEP_POWER_LEVEL = Register("power_level", "eep", 127, minimum=1, maximum=5)
 RAM_EEP_LAST_ALARM = Register("last_alarm", "eep", 224, category=5, read_only=True)
@@ -210,9 +221,22 @@ RAM_EEP_BESTOVE = Profile(
 
 # ----------------------------------------------------------------- params map
 
+# 255 in a register means that the stove board did not answer the module
+# (Th3ABombs/winet-ha-integration, MIT: register 51 of a 0.79 module). It is
+# declared only where 255 cannot be a value: not on flue temperatures nor
+# extractor speeds (253 was read on a working AIR-RDS), nor on the alarm
+# register (255 during its only alarm seen).
+PARAMS_NO_ANSWER = frozenset({255})
+
 # Category 2: status, temperatures, power (read last, see READ ORDER below).
 PARAMS_AIR_TEMPERATURE = Register(
-    "air_temperature", "param", 0, fmt=float, read_only=True, scale=0.5
+    "air_temperature",
+    "param",
+    0,
+    fmt=float,
+    read_only=True,
+    scale=0.5,
+    absent=PARAMS_NO_ANSWER,
 )
 PARAMS_POWER_STATE = Register("power_state", "param", 2, read_only=True)
 PARAMS_ALARM_BITS = Register("alarm_bits", "param", 3, read_only=True)
@@ -220,15 +244,36 @@ PARAMS_ALARM_BITS = Register("alarm_bits", "param", 3, read_only=True)
 # bounds kept from it by every "params" board without its own (model 0, the
 # fallback).
 PARAMS_TARGET_TEMPERATURE = Register(
-    "target_temperature", "param", 50, fmt=float, scale=0.5, minimum=5, maximum=40
+    "target_temperature",
+    "param",
+    50,
+    fmt=float,
+    scale=0.5,
+    minimum=5,
+    maximum=40,
+    absent=PARAMS_NO_ANSWER,
 )
-PARAMS_POWER_LEVEL = Register("power_level", "param", 51, minimum=1, maximum=5)
+PARAMS_POWER_LEVEL = Register(
+    "power_level", "param", 51, minimum=1, maximum=5, absent=PARAMS_NO_ANSWER
+)
 
 # Category 11: preferences.
-PARAMS_STANDBY_MODE = Register("standby_mode", "param", 52, category=11, fmt=bool)
-PARAMS_BUZZER = Register("buzzer", "param", 53, category=11, fmt=bool)
+PARAMS_STANDBY_MODE = Register(
+    "standby_mode", "param", 52, category=11, fmt=bool, absent=PARAMS_NO_ANSWER
+)
+PARAMS_BUZZER = Register(
+    "buzzer", "param", 53, category=11, fmt=bool, absent=PARAMS_NO_ANSWER
+)
 PARAMS_ROOM_FAN = Register(
-    "room_fan", "param", 55, category=11, scale=5, offset=50, minimum=50, maximum=100
+    "room_fan",
+    "param",
+    55,
+    category=11,
+    scale=5,
+    offset=50,
+    minimum=50,
+    maximum=100,
+    absent=PARAMS_NO_ANSWER,
 )
 
 # READ ORDER: preferences first, status last. A module seems to refresh from the
@@ -356,7 +401,13 @@ PARAMS_MODEL0 = Profile(
 # of the other Micronova maps (7, ram_eep) is kept until an owner reports the
 # range of the stove's panel.
 PARAMS_MODEL5_TARGET_TEMPERATURE = Register(
-    "target_temperature", "param", 50, fmt=float, minimum=7, maximum=40
+    "target_temperature",
+    "param",
+    50,
+    fmt=float,
+    minimum=7,
+    maximum=40,
+    absent=PARAMS_NO_ANSWER,
 )
 
 

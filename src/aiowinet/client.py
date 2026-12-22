@@ -26,6 +26,7 @@ from ._profile import (
     Profile,
 )
 from ._register import Register, Value, combine_bytes, decode, encode
+from ._state import build_state
 from .const import (
     API_KEY_GET_REGISTERS,
     API_KEY_SET_REGISTER,
@@ -287,15 +288,27 @@ class PelletStove:
             raise PelletStoveResponseError(f"Missing register: {reg.name}") from err
         return decode(reg, value)
 
-    async def async_read_many(self, regs: Sequence[Register]) -> dict[str, Value]:
-        """Fetch each distinct category once, rejecting incomplete responses."""
+    @staticmethod
+    def _decode_present(reg: Register, raw: dict[RegisterKey, int]) -> Value | None:
+        """Decode a register, or None when it holds no value (``absent``)."""
+        value = PelletStove._decode_register(reg, raw)
+        return None if raw[(reg.memory, reg.reg_id)] in reg.absent else value
+
+    async def async_read_many(
+        self, regs: Sequence[Register]
+    ) -> dict[str, Value | None]:
+        """Read registers by name, each distinct category fetched once.
+
+        ``None`` for a register that holds no value (``Register.absent``). An
+        answer without one of the registers is refused.
+        """
         return await self._read_many(regs, {})
 
     async def _read_many(
         self,
         regs: Sequence[Register],
         fetched: dict[int, dict[RegisterKey, int]],
-    ) -> dict[str, Value]:
+    ) -> dict[str, Value | None]:
         raw: dict[RegisterKey, int] = {}
         for category in dict.fromkeys(reg.category for reg in regs):
             if category in fetched:
@@ -303,14 +316,15 @@ class PelletStove:
                 continue
             async with self._request_lock:
                 raw.update(await self._fetch_category_unlocked(category))
-        return {reg.name: self._decode_register(reg, raw) for reg in regs}
+        return {reg.name: self._decode_present(reg, raw) for reg in regs}
 
-    async def async_read(self, reg: Register) -> Value:
+    async def async_read(self, reg: Register) -> Value | None:
+        """Read a register; None when it holds no value (``Register.absent``)."""
         async with self._request_lock:
             return await self._read_unlocked(reg)
 
-    async def _read_unlocked(self, reg: Register) -> Value:
-        return self._decode_register(
+    async def _read_unlocked(self, reg: Register) -> Value | None:
+        return self._decode_present(
             reg, await self._fetch_category_unlocked(reg.category)
         )
 
@@ -332,7 +346,12 @@ class PelletStove:
         )
         if response.get("result") is not True:
             raise PelletStoveResponseError("Write was not acknowledged")
-        return await self._read_unlocked(reg)
+        readback = await self._read_unlocked(reg)
+        if readback is None:
+            raise PelletStoveResponseError(
+                f"{reg.name} was written, but the stove board does not report it"
+            )
+        return readback
 
     async def async_write(self, reg: Register, value: Value) -> Value:
         """Write and return the decoded readback."""
@@ -547,7 +566,8 @@ class PelletStove:
                 raise PelletStoveUnsupportedError(
                     f"Fan regulation does not exist in the {profile.name} profile"
                 )
-            fan2, fan3 = unpack_fans(int(await self._read_unlocked(reg)))
+            packed = await self._read_unlocked(reg)
+            fan2, fan3 = (None, None) if packed is None else unpack_fans(int(packed))
             fan2 = selected if which == "fan2" else fan2
             fan3 = selected if which == "fan3" else fan3
             if fan2 is None or fan3 is None:
@@ -658,7 +678,7 @@ class PelletStove:
         reading it again.
         """
         async with self._request_lock:
-            dialect, profile, fetched = await self._dialect_unlocked()
+            _, profile, fetched = await self._dialect_unlocked()
         regs = profile.state_registers
         if include_diagnostics:
             regs += profile.diagnostic_registers
@@ -666,4 +686,4 @@ class PelletStove:
         # On the first call, the category read to detect the dialect is reused.
         regs = tuple(sorted(regs, key=lambda reg: reg.category == status_category))
         values = await self._read_many(regs, fetched)
-        return dialect.build_state(profile, values, include_diagnostics)
+        return build_state(profile, values)

@@ -1,8 +1,9 @@
 """Dialect-independent register description and pure encoding helpers."""
 
+import dataclasses
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Literal
 
 from .exceptions import (
@@ -10,6 +11,7 @@ from .exceptions import (
     PelletStoveResponseError,
     PelletStoveValueError,
 )
+from .models import Activity
 
 Value = int | float | bool
 Memory = Literal["ram", "eep", "param", "register"]
@@ -31,10 +33,20 @@ class Register:
     # Bits of the raw value that hold this register's value (read-only use).
     mask: int | None = None
     # Extra check on the raw value to write, for packed registers.
-    raw_check: Callable[[int], bool] | None = field(default=None, compare=False)
+    raw_check: Callable[[int], bool] | None = dataclasses.field(
+        default=None, compare=False
+    )
     # Largest raw value a write may carry: one byte unless the board takes a
     # whole word in this register.
     raw_max: int = 255
+    # The ``StoveState`` field this register fills, when it is not its name.
+    field: str | None = None
+    # Raw values that mean "no value": no probe, or a board that did not
+    # answer its module. They are read as None.
+    absent: frozenset[int] = frozenset()
+    # What the stove is doing when this register keeps a stale value: the
+    # state then gives 0.
+    zero_in: frozenset[Activity] = frozenset()
 
 
 def decode(reg: Register, raw: int) -> Value:
@@ -43,7 +55,7 @@ def decode(reg: Register, raw: int) -> Value:
     if reg.fmt is bool:
         return bool(raw)
     value = raw * reg.scale + reg.offset
-    return round(value, 1) if reg.fmt is float else int(value)
+    return round(float(value), 1) if reg.fmt is float else int(value)
 
 
 def encode(reg: Register, value: Value) -> int:

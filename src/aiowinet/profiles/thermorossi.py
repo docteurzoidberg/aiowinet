@@ -63,6 +63,9 @@ _THERMOROSSI_STATUSES: dict[int, tuple[str, Activity]] = {
     9: ("sunout", Activity.UNKNOWN),
 }
 
+# A temperature register at 0 has no probe behind it.
+_NO_PROBE = frozenset({0})
+
 # Temperatures: raw = (degrees + 18) x 4.
 THERMOROSSI_POWER_STATE = Register(
     "power_state", "register", 6, category=1, read_only=True, mask=0xFF
@@ -88,6 +91,7 @@ THERMOROSSI_AIR_TEMPERATURE = Register(
     fmt=float,
     scale=0.25,
     offset=-18,
+    absent=_NO_PROBE,
 )
 # Power level, read 0 to 5. Written 1 to 5 only: on the IDRA 21, 0 stops the
 # stove and 5 is the automatic mode (superzu/hydrostove-thermorossi-ha), so a
@@ -99,10 +103,16 @@ THERMOROSSI_FAN_LEVEL = Register(
     "fan_level", "register", 13, category=1, minimum=1, maximum=6
 )
 THERMOROSSI_FLUE_TEMPERATURE = Register(
-    "flue_temperature", "register", 21, category=1, read_only=True
+    "flue_temperature", "register", 21, category=1, read_only=True, absent=_NO_PROBE
 )
 THERMOROSSI_PELLET_RESERVE = Register(
-    "pellet_reserve", "register", 10, category=1, read_only=True
+    "pellet_reserve",
+    "register",
+    10,
+    category=1,
+    fmt=bool,
+    read_only=True,
+    field="low_pellets",
 )
 # On and off: absolute writes, 0x5A00 on and 0xA500 off (bitwise complements).
 THERMOROSSI_POWER_COMMAND = Register(
@@ -158,7 +168,10 @@ THERMOROSSI = Profile(
     fan_level=THERMOROSSI_FAN_LEVEL,
     state_registers=THERMOROSSI_STATE_REGISTERS,
     alarm_register=AlarmBits(
-        THERMOROSSI_ALARM_BITS, THERMOROSSI_ALARM_NAMES, in_every_status=True
+        THERMOROSSI_ALARM_BITS,
+        THERMOROSSI_ALARM_NAMES,
+        in_every_status=True,
+        high_register=THERMOROSSI_ALARM_BITS_HIGH,
     ),
     # On and off are absolute writes of register 1 on these boards, not a
     # toggle; turning off clears an alarm, as thermorossi-ha reports.

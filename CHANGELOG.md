@@ -89,6 +89,19 @@ All notable changes to this project are documented here. The format follows
   `raw_max`): they used to bypass every check.
 - When `async_set_power` and `async_clear_alarm` send a command is decided by
   pure functions (`aiowinet._power`), tested without HTTP; unchanged.
+- **Breaking:** `StoveState` takes keyword arguments only, and every field but
+  `power_state` is optional (`None` by default).
+- **Breaking:** a dialect no longer builds the state (`Dialect.build_state` is
+  gone): one function does, from the profile. A register fills the field of
+  its name, or of the new `Register.field`; `Register.absent` lists the raw
+  values that mean "no value", `Register.zero_in` the activities in which the
+  board keeps a stale value; `AlarmBits.high_register` holds alarm bits 16 and
+  up. A profile whose register fills no field is refused when it is built.
+- **Breaking:** in the `params` dialect, a raw 255 (the stove board did not
+  answer the module) reads as `None` for the temperatures, set points, power,
+  room fan, stand-by mode and buzzer, instead of 127.5 C or power 255.
+  `async_read` and `async_read_many` return `None` for such a register, and a
+  write whose readback is absent raises `PelletStoveResponseError`.
 - **Breaking:** `aiowinet.testing` is a package: the fake modules and
   `FAKE_MODULES` are still imported from it, the register answers moved to
   `aiowinet.testing.captures` (answers of real modules, each with its source)

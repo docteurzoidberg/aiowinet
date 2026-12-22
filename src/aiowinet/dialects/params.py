@@ -17,10 +17,9 @@ import logging
 from collections.abc import Mapping
 
 from .._profile import Profile
-from .._register import Register, Value
+from .._register import Register
 from ..const import API_KEY_SET_REGISTER
 from ..exceptions import PelletStoveResponseError
-from ..models import StoveState, StoveStatus
 from ..profiles import PARAMS_GENERIC, PARAMS_PROFILES
 from .base import RegisterKey
 
@@ -48,10 +47,7 @@ def with_module_scales(profile: Profile, payload: Mapping[str, object]) -> Profi
     if temp_div is None and set_temp_div is None and num_power is None:
         return profile
     replaced: dict[Register, Register] = {}
-    room = next(
-        (reg for reg in profile.state_registers if reg.name == "air_temperature"),
-        None,
-    )
+    room = profile.registers_by_field().get("air_temperature")
     if temp_div is not None and room is not None:
         replaced[room] = dataclasses.replace(room, scale=temp_div)
     if set_temp_div is not None:
@@ -70,27 +66,6 @@ def with_module_scales(profile: Profile, payload: Mapping[str, object]) -> Profi
         power_level=swap(profile.power_level),
         state_registers=tuple(swap(reg) for reg in profile.state_registers),
     )
-
-
-def _int_or_none(values: Mapping[str, Value], name: str) -> int | None:
-    value = values.get(name)
-    return None if value is None else int(value)
-
-
-def _bool_or_none(values: Mapping[str, Value], name: str) -> bool | None:
-    value = values.get(name)
-    return None if value is None else bool(value)
-
-
-def _float_or_none(values: Mapping[str, Value], name: str) -> float | None:
-    value = values.get(name)
-    return None if value is None else float(value)
-
-
-def _extractor_speed(status: StoveStatus, values: Mapping[str, Value]) -> int | None:
-    speed = _int_or_none(values, "fan_speed")
-    # A stopped extractor reads 0, which decodes to the offset alone.
-    return 0 if speed is not None and status.is_off else speed
 
 
 class ParamsDialect:
@@ -148,37 +123,6 @@ class ParamsDialect:
             "regId": str(reg.reg_id),
             "value": str(raw),
         }
-
-    def build_state(
-        self, profile: Profile, values: Mapping[str, Value], include_diagnostics: bool
-    ) -> StoveState:
-        status = profile.status(int(values[profile.power_state.name]))
-        alarm_register = profile.alarm_register
-        alarms = (
-            None
-            if alarm_register is None
-            else profile.decode_alarms(
-                status, int(values[alarm_register.register.name])
-            )
-        )
-        return StoveState(
-            air_temperature=float(values["air_temperature"]),
-            flue_temperature=_int_or_none(values, "flue_temperature"),
-            power_state=status,
-            current_power=_int_or_none(values, "current_power"),
-            fan_speed=_extractor_speed(status, values),
-            target_temperature=float(values[profile.target_temperature.name]),
-            power_level=int(values[profile.power_level.name]),
-            standby_mode=_bool_or_none(values, "standby_mode"),
-            buzzer=_bool_or_none(values, "buzzer"),
-            enable_fan=None,
-            fan2_regulation=None,
-            fan3_regulation=None,
-            alarms=alarms,
-            room_fan=_int_or_none(values, "room_fan"),
-            water_temperature=_float_or_none(values, "water_temperature"),
-            water_target_temperature=_float_or_none(values, "water_target_temperature"),
-        )
 
 
 PARAMS_DIALECT = ParamsDialect()

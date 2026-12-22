@@ -4,8 +4,7 @@ from collections.abc import Mapping
 from typing import Protocol
 
 from .._profile import Profile
-from .._register import Memory, Register, Value
-from ..models import StoveState
+from .._register import Memory, Register
 
 RegisterKey = tuple[Memory, int]
 
@@ -35,8 +34,3 @@ class Dialect(Protocol):
 
     def write_request(self, reg: Register, raw: int) -> dict[str, str]:
         """Build the set-register form fields for a raw value."""
-
-    def build_state(
-        self, profile: Profile, values: Mapping[str, Value], include_diagnostics: bool
-    ) -> StoveState:
-        """Build a state snapshot from decoded register values."""

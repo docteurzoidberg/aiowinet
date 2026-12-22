@@ -14,12 +14,10 @@ WINET-API.md for the protocol reference.
 from collections.abc import Mapping
 
 from .._profile import Profile
-from .._register import Register, Value
+from .._register import Register
 from ..const import API_KEY_SET_REGISTER
 from ..exceptions import PelletStoveResponseError
-from ..models import StoveState
 from ..profiles import REGISTERS_PROFILES, THERMOROSSI
-from ..profiles.thermorossi import THERMOROSSI_AIR_TEMPERATURE
 from .base import RegisterKey
 
 
@@ -61,40 +59,6 @@ class RegistersDialect:
             "value": str(raw),
             "result": "false",
         }
-
-    def build_state(
-        self, profile: Profile, values: Mapping[str, Value], include_diagnostics: bool
-    ) -> StoveState:
-        status = profile.status(int(values[profile.power_state.name]))
-        alarms = None
-        if profile.alarm_register is not None:
-            bits = int(values[profile.alarm_register.register.name])
-            bits |= int(values.get("alarm_bits_high", 0)) << 16
-            alarms = profile.decode_alarms(status, bits)
-        room = values.get("air_temperature")
-        flue = values.get("flue_temperature")
-        reserve = values.get("pellet_reserve")
-        fan = values.get("fan_level")
-        # A raw 0 means "no probe": decoded, it would read -18 degrees.
-        if room is not None and room == THERMOROSSI_AIR_TEMPERATURE.offset:
-            room = None
-        return StoveState(
-            air_temperature=None if room is None else float(room),
-            flue_temperature=int(flue) if flue else None,
-            power_state=status,
-            current_power=None,
-            fan_speed=None,
-            target_temperature=float(values[profile.target_temperature.name]),
-            power_level=int(values[profile.power_level.name]),
-            standby_mode=None,
-            buzzer=None,
-            enable_fan=None,
-            fan2_regulation=None,
-            fan3_regulation=None,
-            alarms=alarms,
-            fan_level=None if fan is None else int(fan),
-            low_pellets=None if reserve is None else bool(reserve),
-        )
 
 
 REGISTERS_DIALECT = RegistersDialect()

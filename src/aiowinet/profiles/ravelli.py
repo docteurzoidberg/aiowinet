@@ -16,6 +16,7 @@ from ._answers import params_register_ids
 from .micronova import (
     PARAMS_AIR_TEMPERATURE,
     PARAMS_ALARM_BITS,
+    PARAMS_NO_ANSWER,
     PARAMS_POWER_LEVEL,
     PARAMS_POWER_STATE,
 )
@@ -163,14 +164,27 @@ _RAVELLI_KTR_HYDRO_STATUSES: dict[int, tuple[str, Activity]] = {
 # in register 6, register 0 stays at 0. Set point 5 to 40, as
 # ha-ravelli-smart-wifi bounds it (climate.py, the stove entity).
 RAVELLI_TARGET_TEMPERATURE = Register(
-    "target_temperature", "param", 50, fmt=float, minimum=5, maximum=40
+    "target_temperature",
+    "param",
+    50,
+    fmt=float,
+    minimum=5,
+    maximum=40,
+    absent=PARAMS_NO_ANSWER,
 )
 RAVELLI_KTR_AIR_TEMPERATURE = Register(
-    "air_temperature", "param", 6, fmt=float, read_only=True
+    "air_temperature", "param", 6, fmt=float, read_only=True, absent=PARAMS_NO_ANSWER
 )
-# Extractor speed of the AIR-RDS board, compared four times with its display.
+# Extractor speed of the AIR-RDS board, compared four times with its display. A
+# stopped extractor reads 0, which would decode to the offset alone.
 RAVELLI_FAN_SPEED = Register(
-    "fan_speed", "param", 5, read_only=True, scale=10, offset=250
+    "fan_speed",
+    "param",
+    5,
+    read_only=True,
+    scale=10,
+    offset=250,
+    zero_in=frozenset({Activity.OFF}),
 )
 # Absolute on and off, confirmed on every Ravelli board above. The stove is
 # lit from off only, as the projects that verified them do: not from final
@@ -213,12 +227,26 @@ _KTR_REGISTER_IDS = frozenset({0, 2, 3, 5, 6, 7, 8, 9, 10, 37, 50, 51, 175})
 # "MAN" and is never written). Register 51 is 0 (MIN) or 1 (MAX), not a power
 # level from 1 to 5: it is read as the power level and never written.
 RAVELLI_HYDRO_WATER_TEMPERATURE = Register(
-    "water_temperature", "param", 1, fmt=float, read_only=True, scale=0.5
+    "water_temperature",
+    "param",
+    1,
+    fmt=float,
+    read_only=True,
+    scale=0.5,
+    absent=PARAMS_NO_ANSWER,
 )
 RAVELLI_HYDRO_WATER_TARGET_TEMPERATURE = Register(
-    "water_target_temperature", "param", 49, fmt=float, minimum=30, maximum=80
+    "water_target_temperature",
+    "param",
+    49,
+    fmt=float,
+    minimum=30,
+    maximum=80,
+    absent=PARAMS_NO_ANSWER,
 )
-RAVELLI_HYDRO_POWER_LEVEL = Register("power_level", "param", 51, read_only=True)
+RAVELLI_HYDRO_POWER_LEVEL = Register(
+    "power_level", "param", 51, read_only=True, absent=PARAMS_NO_ANSWER
+)
 
 PARAMS_RAVELLI_KTR_HYDRO = Profile(
     name="params_ravelli_ktr_hydro",

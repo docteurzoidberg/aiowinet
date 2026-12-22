@@ -241,16 +241,23 @@ _MODEL1 = PROFILES["params_model1"]
 @pytest.mark.parametrize(
     ("changes", "problem"),
     [
-        # G1: the params dialect reads the room temperature of every state.
         (
             {
                 "state_registers": (
-                    p.PARAMS_POWER_STATE,
-                    p.PARAMS_TARGET_TEMPERATURE,
-                    p.PARAMS_POWER_LEVEL,
+                    *p.PARAMS_MODEL1_REGISTERS,
+                    dataclasses.replace(p.PARAMS_AIR_TEMPERATURE, name="mystery"),
                 )
             },
-            "reads air_temperature",
+            "mystery fills no field of StoveState",
+        ),
+        (
+            {
+                "state_registers": (
+                    *p.PARAMS_MODEL1_REGISTERS,
+                    dataclasses.replace(p.PARAMS_AIR_TEMPERATURE, reg_id=9),
+                )
+            },
+            "several registers fill air_temperature",
         ),
         (
             {"state_registers": (p.PARAMS_AIR_TEMPERATURE, p.PARAMS_POWER_STATE)},
@@ -279,18 +286,6 @@ _MODEL1 = PROFILES["params_model1"]
 def test_incoherent_profile_is_refused(changes, problem):
     with pytest.raises(PelletStoveValueError, match=problem):
         dataclasses.replace(_MODEL1, name="broken", **changes)
-
-
-def test_ram_eep_profile_needs_what_its_dialect_reads():
-    with pytest.raises(PelletStoveValueError, match="reads current_power"):
-        dataclasses.replace(
-            PROFILES["ram_eep_micronova"],
-            state_registers=tuple(
-                reg
-                for reg in PROFILES["ram_eep_micronova"].state_registers
-                if reg.name != "current_power"
-            ),
-        )
 
 
 def test_alarm_codes_and_bits_are_exclusive():

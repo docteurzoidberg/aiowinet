@@ -1,5 +1,6 @@
 """Stove profiles: what the registers of one kind of stove board mean."""
 
+import dataclasses
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import ClassVar, Literal
@@ -7,7 +8,7 @@ from typing import ClassVar, Literal
 from ._register import Register
 from .const import API_KEY_TOGGLE_POWER
 from .exceptions import PelletStoveValueError
-from .models import Activity, StoveAlarm, StoveStatus
+from .models import Activity, StoveAlarm, StoveState, StoveStatus
 
 _ON = frozenset({Activity.STARTING, Activity.ON})
 _OFF = frozenset({Activity.OFF})
@@ -89,6 +90,15 @@ class AlarmBits:
     names: tuple[StoveAlarm, ...]
     # The bits mean something in every status (otherwise only in alarms).
     in_every_status: bool = False
+    # Second register, for bits 16 and up.
+    high_register: Register | None = None
+
+    @property
+    def registers(self) -> tuple[Register, ...]:
+        """The registers read, 16 bits each, lowest first."""
+        if self.high_register is None:
+            return (self.register,)
+        return (self.register, self.high_register)
 
     def decode(self, raw: int) -> frozenset[StoveAlarm]:
         names = self.names
@@ -111,6 +121,10 @@ class AlarmCodes:
     codes: Mapping[int, StoveAlarm] = field(default_factory=dict, compare=False)
     in_every_status: bool = False
 
+    @property
+    def registers(self) -> tuple[Register, ...]:
+        return (self.register,)
+
     def decode(self, raw: int) -> frozenset[StoveAlarm]:
         if not raw:
             return frozenset()
@@ -123,16 +137,23 @@ AlarmRegister = AlarmBits | AlarmCodes
 # (``Profile.alarm_clear``), as the stove's panel does.
 CLEAR_BY_POWER_OFF: Literal["power_off"] = "power_off"
 
-# What the dialects of this package read to build a state: the profile's
-# status, set point, power level and alarm registers, and these register
-# names. A profile of one of them must read all of it. A dialect added by an
-# application states its own needs; only the status is required there.
-_REQUIRED_BY_DIALECT: dict[str, frozenset[str]] = {
-    "ram_eep": frozenset(
-        {"air_temperature", "flue_temperature", "current_power", "fan_speed"}
-    ),
-    "params": frozenset({"air_temperature"}),
-    "registers": frozenset(),
+# Profile fields that name a register and fill the ``StoveState`` field of the
+# same name, whatever the register is called.
+_SETTINGS = (
+    "target_temperature",
+    "power_level",
+    "room_fan",
+    "standby_mode",
+    "fan_level",
+    "water_target_temperature",
+)
+# Fields of ``StoveState`` a register fills with its value. The others are
+# computed: status, alarms and the two fan channels of ``fan_regulation``.
+_VALUE_FIELDS = frozenset(f.name for f in dataclasses.fields(StoveState)) - {
+    "power_state",
+    "alarms",
+    "fan2_regulation",
+    "fan3_regulation",
 }
 
 
@@ -156,7 +177,9 @@ class Profile:
     power_state: Register
     target_temperature: Register
     power_level: Register
-    # Registers read by ``async_get_state``, in reading order.
+    # Registers read by ``async_get_state``, in reading order. Each fills the
+    # field of ``StoveState`` that has its name (or its ``Register.field``),
+    # unless the profile gives it a role below.
     state_registers: tuple[Register, ...]
     # Slow counters, read only when diagnostics are requested.
     diagnostic_registers: tuple[Register, ...] = ()
@@ -206,25 +229,56 @@ class Profile:
                 f"Profile {self.name!r} does not hold together: " + "; ".join(problems)
             )
 
+    def _filled(self) -> list[tuple[str, Register]]:
+        """Each register that fills a field of ``StoveState``, with the field."""
+        computed = [self.power_state, self.fan_regulation]
+        if self.alarm_register is not None:
+            computed += self.alarm_register.registers
+        settings = {getattr(self, name): name for name in _SETTINGS}
+        return [
+            (settings.get(reg) or reg.field or reg.name, reg)
+            for reg in self.state_registers + self.diagnostic_registers
+            if reg not in computed
+        ]
+
+    def registers_by_field(self) -> dict[str, Register]:
+        """The register that fills each field of ``StoveState``.
+
+        Without the computed fields: the status, the alarms and the two fan
+        channels.
+        """
+        return dict(self._filled())
+
     def _problems(self) -> list[str]:
         problems: list[str] = []
-        required = _REQUIRED_BY_DIALECT.get(self.dialect)
-        read = {reg.name for reg in self.state_registers}
-        fields = {"power_state": self.power_state}
-        if required is not None:
-            fields["target_temperature"] = self.target_temperature
-            fields["power_level"] = self.power_level
-            if self.alarm_register is not None:
-                fields["alarm_register"] = self.alarm_register.register
+        needed = {
+            "power_state": self.power_state,
+            "target_temperature": self.target_temperature,
+            "power_level": self.power_level,
+        }
+        if self.alarm_register is not None:
+            for position, reg in enumerate(self.alarm_register.registers):
+                name = "alarm_register" if position == 0 else "alarm high_register"
+                needed[name] = reg
         problems += [
             f"{name} ({reg.name}) is not in state_registers"
-            for name, reg in fields.items()
+            for name, reg in needed.items()
             if reg not in self.state_registers
         ]
+        filled = self._filled()
         problems += [
-            f"the {self.dialect} dialect reads {name}, absent from state_registers"
-            for name in sorted((required or frozenset()) - read)
+            f"{reg.name} fills no field of StoveState"
+            for field_name, reg in filled
+            if field_name not in _VALUE_FIELDS
         ]
+        names = [field_name for field_name, _ in filled]
+        problems += [
+            f"several registers fill {name}"
+            for name in sorted(set(names))
+            if names.count(name) > 1
+        ]
+        if self.power_state.absent or self.power_state.zero_in:
+            problems.append("the status is always a value: no absent, no zero_in")
         if self.alarm_clear == CLEAR_BY_POWER_OFF and not (
             self.power is not None and self.power.absolute
         ):
