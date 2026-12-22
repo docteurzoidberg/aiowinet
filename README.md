@@ -218,10 +218,12 @@ per profile:
 - `thermorossi`: map from other projects (thermorossi-ha; the Slimquadro 9 Evo
   shares the main registers), firmwares 0.73 and 0.81 reported; status (off),
   set point, power, fan levels 1–5 and flue temperature seen on real stoves by
-  other projects, alarms never. Quarter degrees; no room probe reads `None`;
-  power written 1–5, since 0 stops some boards; low pellets; 17 named alarms,
-  in every status; turning off clears an alarm. Not the IDRA 21 hydro: it is
-  turned on and off through the power register (12), and register 1, which
+  other projects, alarms never. One stove was read with aiowinet 0.3.0
+  (firmware 0.73, stove off), with the same values as thermorossi-ha; a
+  running stove and the commands are still to be tried. Quarter degrees; no
+  room probe reads `None`; power written 1–5, since 0 stops some boards; low
+  pellets; 17 named alarms, in every status; turning off clears an alarm. Not
+  the IDRA 21 hydro: it is turned on and off through the power register (12), and register 1, which
   this profile writes for on and off, has no known meaning there.
 - `ram_eep_micronova`: the aiopelletstove 1.x map, for Micronova boards
   answering with RAM/EEPROM addresses (reported: Duepi EVO); flue
