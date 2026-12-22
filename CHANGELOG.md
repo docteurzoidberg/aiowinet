@@ -4,209 +4,149 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.4.0] - Unreleased
 
-### Changed
+New stoves are supported (Ravelli, module models 0 and 5, Bestove read only),
+and a board the library does not recognise is never written to. Several names
+moved: see Breaking changes before upgrading.
 
-- **"params" boards are recognised from the whole answer, not from `model`
-  alone.** `params_model1` is chosen only for `model: 1` with exactly the
-  answer fields of firmware 0.42 (`params`, `cat`, `signal`, `bk`,
-  `authLevel`, `model`, `name`; `bk` required): a Ravelli AIR-TOUCH board
-  also answers `model: 1`, with other registers and scales. An answer with
-  any other field is read only, even a field never seen before, so a module
-  update that adds one makes the stove read only until a new version knows
-  it. Each other profile recognises its own boards (see Added); a board
-  no profile recognises is read with the new `params_generic` profile instead
-  of `params_model1`, with a warning.
-- **A board that is not recognised is never written to.** `params_generic` is
-  read only (`Profile.writable` is false): writes, power commands, the raw
-  toggle and alarm clearing raise `PelletStoveUnsupportedError` without
-  sending anything. Pass `profile=` to choose a profile and write anyway.
-- A forced dialect (`dialect="params"`) still chooses its profile from the
-  first answer of category 2; before that answer, `stove.profile` shows the
-  dialect's default profile. When the first call writes, the client reads
-  category 2 first. Dialects with one profile are unchanged.
-- On firmware 0.79, the full state no longer fails on the preferences of
-  category 11: these boards are read with `params_model0` or
-  `params_generic`, which read category 2 only.
-- **Breaking:** `async_get_module_id` raises `PelletStoveValueError` (a
-  `PelletStoveError`) for an invalid host, instead of a bare `ValueError`,
-  and applies the host rules of `PelletStove` (a path is refused).
-- **Breaking:** removed unused names: `aiowinet.const.CATEGORY_COMMON`,
-  `CATEGORY_DIAGNOSTICS` and `CATEGORY_PREFERENCES`,
-  `aiowinet.models.POWER_STATE_LABELS` and `ON_STATES` (use
-  `StoveStatus.label` and `is_on`), `aiowinet.dialects.params.decode_alarms`
-  (use `Profile.decode_alarms`) and `aiowinet.dialects.PLANNED_DIALECTS`
-  (always empty).
-- `aiowinet.report.API_KEY_GET_SETTINGS` moved to `aiowinet.const`, with the
-  request paths (`PATH_GET_REGISTERS`, `PATH_SET_REGISTER`).
-- `yarl`, imported by the package, is now a declared dependency.
-- **Breaking:** `Profile` has one field per concern, and refuses at
-  construction a profile that does not hold together
-  (`PelletStoveValueError`). Requests sent to the stove are unchanged.
-  - On and off: `power`, one of `PowerToggle` (the default, with its
-    request), `PowerRequests` or `PowerSwitch`, or `None` when it is not
-    known; it replaces `power_switch`, `power_toggle_request` (and the
-    unreleased `power_requests`). The statuses a command is sent from are
-    data (`on_from`, `off_from`; Ravelli boards are lit from off only);
-    alarms and unknown statuses are always left out.
-  - Alarm clearing: `alarm_clear`, a request or `CLEAR_BY_POWER_OFF` (the
-    off value of an absolute `power` command); it replaces
-    `alarm_clear_request` and `PowerSwitch.off_clears_alarm`.
-  - Alarms: `alarm_register`, an `AlarmBits` (register, names of the bits,
-    `in_every_status`) or an `AlarmCodes` (register, table of numbers); it
-    replaces `alarm_bits`, `alarm_names`, `alarms_in_every_status` (and the
-    unreleased `alarm_codes`).
-  - Checked at construction: the status, set point, power level and alarm
-    registers are in `state_registers`; each register read fills one field of
-    the state (a custom `params` profile without a room temperature used to
-    fail with a `KeyError` when the state was read: it reads `None`); clearing by power off needs an
-    absolute command; alarm bits need names.
-- **Breaking:** profiles, status tables, registers and board signatures moved
-  to `aiowinet.profiles`, one module per family of boards (`micronova`:
-  the Micronova status table and alarms, the `ram_eep` maps and the `params`
-  maps of module models 1, 0 and 5; `ravelli`; `thermorossi`; `generic`, the
-  read-only fallback); `aiowinet.dialects` keeps the answer formats only.
-  `PowerState`, `ALARM_STATES` and `TOGGLE_BLOCKED_STATES` moved from
-  `aiowinet.models` to `aiowinet.profiles.micronova` (still importable from
-  `aiowinet`). Register constants are named after their family and their
-  `Register.name` (`PARAMS_AIR_TEMPERATURE`, was `dialects.params.ROOM_TEMPERATURE`;
-  `RAM_EEP_*`, `RAVELLI_*`, `THERMOROSSI_*`); dialect objects are
-  `RAM_EEP_DIALECT`, `PARAMS_DIALECT` and `REGISTERS_DIALECT` (were
-  `RAM_EEP`, `PARAMS`, `REGISTERS`). Register names, profile names and set point bounds are unchanged;
-  each bound now cites its source.
-- **Breaking:** `aiowinet.registers` is removed. `Register` is exported by
-  `aiowinet`; the `ram_eep` registers are in `aiowinet.profiles.micronova`,
-  with a `RAM_EEP_` prefix (`registers.POWER_LEVEL` is
-  `RAM_EEP_POWER_LEVEL`). The encoding helpers are private.
-- `Profile.fan_regulation`: the register holding fans 2 and 3
-  (`ram_eep_micronova`). `async_set_fan_regulation` uses it, and raises
-  `PelletStoveUnsupportedError` for any profile without it, instead of
-  checking the dialect (a fresh client on a `params` stove used to raise
-  `PelletStoveResponseError`). The client no longer knows any dialect or
-  profile in particular.
-- `Register.raw_max`: the largest raw value a write may carry (255 unless
-  set; register 1 of Thermorossi boards takes a word). `PowerSwitch` checks
-  its values against its register when it is built (writable, from 0 to
-  `raw_max`): they used to bypass every check.
-- When `async_set_power` and `async_clear_alarm` send a command is decided by
-  pure functions (`aiowinet._power`), tested without HTTP; unchanged.
-- **Breaking:** `StoveState` takes keyword arguments only, and every field but
-  `power_state` is optional (`None` by default).
-- **Breaking:** a dialect no longer builds the state (`Dialect.build_state` is
-  gone): one function does, from the profile. A register fills the field of
-  its name, or of the new `Register.field`; `Register.absent` lists the raw
-  values that mean "no value", `Register.zero_in` the activities in which the
-  board keeps a stale value; `AlarmBits.high_register` holds alarm bits 16 and
-  up.
-- **Breaking:** in the `params` dialect, a raw 255 (the stove board did not
-  answer the module) reads as `None` for the temperatures, set points, power,
-  room fan, stand-by mode and buzzer, instead of 127.5 C or power 255.
-  `async_read` and `async_read_many` return `None` for such a register, and a
-  write whose readback is absent raises `PelletStoveResponseError`.
-- **Breaking:** `aiowinet.testing` is a package: the fake modules and
-  `FAKE_MODULES` are still imported from it, the register answers moved to
-  `aiowinet.testing.captures` (answers of real modules, each with its source)
-  and `aiowinet.testing.synthetic` (written by hand).
-  - `FakeParamsStove` serves categories 2 and 11 of a real Invicta Fontica 8
-    in stand-by (`captures.PARAMS_042_FRAMES`) instead of made-up values
-    (`PARAMS_FRAMES`): its status is 7 until a test sets `power_state`, the
-    room and the set point are 21 C, the buzzer is on.
-  - `FakeParamsStove(model=..., base_fields=...)`: the fields a firmware sends
-    with every register answer. `FakeParams079Stove` no longer answers `bk`
-    and `authLevel`, absent from the published capture.
-  - `set_register` raises `ValueError` for a memory or a register the module
-    does not serve, instead of ignoring the memory and changing nothing.
-  - `registers_answer(category)`: the answer to a register read, without HTTP.
+### Breaking changes
+
+What the client does:
+
+- **A board that is not recognised is only read.** It used to get
+  `params_model1`; it now gets `params_generic`, with a warning, and writes,
+  power commands, the raw toggle and alarm clearing raise
+  `PelletStoveUnsupportedError` without sending anything. Pass `profile=` to
+  choose a profile and write anyway.
+- **`params_model1` is recognised from the whole answer, not from `model: 1`
+  alone**: exactly the fields of firmware 0.42 (`params`, `cat`, `signal`,
+  `bk`, `authLevel`, `model`, `name`). A Ravelli AIR-TOUCH also answers
+  `model: 1`, with other registers and scales. A module update that adds a
+  field makes the stove read only until a new version knows it.
+- In the `params` dialect, a raw 255 (the stove board did not answer the
+  module) reads as `None` for the temperatures, set points, power, room fan,
+  stand-by mode and buzzer, instead of 127.5 °C or power 255. `async_read` and
+  `async_read_many` may return `None`, and a write whose readback is absent
+  raises `PelletStoveResponseError`.
+- `async_set_fan_regulation` raises `PelletStoveUnsupportedError` for every
+  profile without fans 2 and 3; a new client on a `params` stove used to raise
+  `PelletStoveResponseError`.
+- `async_get_module_id` raises `PelletStoveValueError` for an invalid host
+  instead of a bare `ValueError`, and refuses a path, like `PelletStove`.
+
+Names and types:
+
+- `StoveState` takes keyword arguments only, and every field but `power_state`
+  is optional (`None` by default).
+- `aiowinet.registers` is removed. `Register` is exported by `aiowinet`; the
+  `ram_eep` registers are in `aiowinet.profiles.micronova` with a `RAM_EEP_`
+  prefix (`registers.POWER_LEVEL` is now `RAM_EEP_POWER_LEVEL`); the encoding
+  helpers are private.
+- Profiles, status tables and registers moved from `aiowinet.dialects` and
+  `aiowinet.models` to `aiowinet.profiles`, one module per family of boards
+  (`micronova`, `ravelli`, `thermorossi`, `generic`). `PowerState`,
+  `ALARM_STATES` and `TOGGLE_BLOCKED_STATES` are still importable from
+  `aiowinet`. Register constants are named after their family and register
+  (`PARAMS_AIR_TEMPERATURE`, was `dialects.params.ROOM_TEMPERATURE`). Profile
+  names and `Register.name` values are unchanged.
+- The dialect objects are `RAM_EEP_DIALECT`, `PARAMS_DIALECT` and
+  `REGISTERS_DIALECT` (were `RAM_EEP`, `PARAMS`, `REGISTERS`), and a dialect no
+  longer builds the state (`build_state`): the profile says how.
+- `Profile` has one field per concern:
+  - `power` (`PowerToggle`, `PowerRequests`, `PowerSwitch` or `None`) replaces
+    `power_switch` and `power_toggle_request`;
+  - `alarm_clear` (a request or `CLEAR_BY_POWER_OFF`) replaces
+    `alarm_clear_request` and `PowerSwitch.off_clears_alarm`;
+  - `alarm_register` (`AlarmBits` or `AlarmCodes`) replaces `alarm_bits`,
+    `alarm_names` and `alarms_in_every_status`.
+- A profile that does not hold together is refused when it is built
+  (`PelletStoveValueError`): the status, set point, power or alarm register is
+  not read, a register fills no field of the state or the same one as another,
+  alarms are cleared by power off without an absolute command, alarm bits have
+  no names.
+- Removed: `aiowinet.const.CATEGORY_COMMON`, `CATEGORY_DIAGNOSTICS` and
+  `CATEGORY_PREFERENCES`; `aiowinet.models.POWER_STATE_LABELS` and `ON_STATES`
+  (use `StoveStatus.label` and `is_on`); `aiowinet.dialects.params.decode_alarms`
+  (use `Profile.decode_alarms`); `aiowinet.dialects.PLANNED_DIALECTS`.
+  `aiowinet.report.API_KEY_GET_SETTINGS` moved to `aiowinet.const`.
+
+Fake modules (`aiowinet.testing`):
+
+- The register answers moved to `aiowinet.testing.captures` (answers of real
+  modules, each with its source) and `aiowinet.testing.synthetic` (written by
+  hand); the fake modules are still imported from `aiowinet.testing`.
+- `FakeParamsStove` answers what a real Invicta Fontica 8 answered in stand-by,
+  instead of made-up values: status 7 until a test sets `power_state`, room and
+  set point at 21 °C, buzzer on.
+- `FakeParams079Stove` no longer answers `bk` and `authLevel`, and its settings
+  are the real `key=019` answer of the same module.
+- `set_register` raises `ValueError` for a memory or a register the module does
+  not serve; it used to change nothing.
 
 ### Added
 
-- `Profile.matches` (recognises a board from a register answer) and
-  `Profile.writable`; `aiowinet.dialects.params.is_model1_board`.
-- `params_model0` profile (experimental): module model 0 with firmware 0.79
-  and the default customisation code (65535), from a capture published in
-  notarobot63/thermorossi-ha issue 4 and the documentation of
-  Th3ABombs/winet-ha-integration. Category 2 only: status, room temperature,
-  flue temperature (raw + 30 C), set point and power with the module's scales,
-  alarm bits in alarm states; set point, power and the toggle are written as
-  the module web application does. Clearing an alarm is not known yet.
-- `aiowinet.testing.SETTINGS_079` is now the real `key=019` answer of that
-  module, from the same capture.
 - Ravelli profiles (experimental), firmware 0.51, from
   Greite/ha-ravelli-smart-wifi (MIT) and the answers its users published:
-  `params_ravelli_air_rds` (board 7), `params_ravelli_ktr_air` (board 5) and
-  `params_ravelli_ktr_air_bldc` (board 8). A board is recognised from its
-  model and the exact register list of category 2 (an Invicta Lodi 8 answers
-  the same fields). Each has its own status table; set point in whole degrees
-  (41, "MAN", is read but never written); room temperature in register 6 on
-  the KTR boards; absolute on and off (`key=022&status=1|0`), sent to light
-  the stove from off only; alarm numbers on KTR-AIR; extractor speed on
-  AIR-RDS. `aiowinet.testing.FakeRavelliStove` answers the published
-  category 2 of each board.
+  - `params_ravelli_air_rds` (board 7), `params_ravelli_ktr_air` (board 5,
+    Olympia) and `params_ravelli_ktr_air_bldc` (board 8, Flexi 7 and 9);
+  - `params_ravelli_ktr_hydro` (board 6): water temperature and set point;
+    its power level is read and never written.
+
+  Set points in whole degrees (81 and 41, "MAN", are read and never written);
+  absolute on and off, sent to light the stove from off only.
+- `params_model0` profile (experimental): module model 0 with firmware 0.79 and
+  the default customisation code (65535), from a capture published in
+  notarobot63/thermorossi-ha issue 4 and the documentation of
+  Th3ABombs/winet-ha-integration. How to clear an alarm is not known yet.
 - `params_model5_air` profile (experimental): module model 5 with `stoveName`
   "AIR" and firmware 0.17, from diagnostics published in
-  notarobot63/thermorossi-ha (issues 1 and 5) and WieserJulian/WINET-Stove:
-  set point in whole degrees (the module sends no scale), room in half
-  degrees, toggle. `aiowinet.testing.FakeParams017Stove`.
-- `PowerRequests` (absolute on and off requests) and `AlarmCodes` (an alarm
-  register holding one alarm number), for `Profile.power` and
-  `Profile.alarm_register` (see Changed).
-- The module report names the profile the client would read the stove with
-  (`profile`, chosen from category 2), whether it may write to the board
-  (`profile_writable`: false for a board that is not recognised) and whether
-  a real stove confirmed its map (`profile_verified`), with the stoves seen
-  answering that way (`candidates`).
-- `Profile.stoves`: the stoves seen answering the way a profile reads, as
-  "Brand: Model" (the brand alone when the model was not reported).
-- `ram_eep_bestove` profile (experimental, **read only**): Bestove boards,
-  recognised from `model: 3` with `ccode` "731", from the category 2 answer
-  published in renebigot/homebridge-plugin-bestove-winet and
-  cesar7delta/homebridge-bestove (Apache-2.0). Category 2 only, alarm bits in
-  RAM 51; nothing is written until a Bestove owner confirms the writes of
-  those plugins. `aiowinet.testing.FakeBestoveStove`. Other `ram_eep` boards
-  keep `ram_eep_micronova`; the `ram_eep` dialect, now with two profiles,
-  reads category 2 before its first write, like `params`.
-- `params_ravelli_ktr_hydro` profile (experimental): Ravelli KTR-HYDRO board
-  (`model` 6, firmware 0.51), from the categories 0 to 12 posted in
-  Greite/ha-ravelli-smart-wifi issue 2 and the readings its users compared
-  with the remote control: status table, room in register 6, water in
-  register 1 (half degrees), water set point in register 49 (81, "MAN", read
-  and never written), absolute on and off. Register 51 is MIN (0) or MAX (1),
-  read as the power level and never written. `FakeRavelliStove("ktr_hydro")`.
+  notarobot63/thermorossi-ha and WieserJulian/WINET-Stove.
+- `ram_eep_bestove` profile (experimental, **read only**): recognised from
+  `model: 3` with `ccode` "731", from renebigot/homebridge-plugin-bestove-winet
+  and cesar7delta/homebridge-bestove (Apache-2.0). Nothing is written until a
+  Bestove owner confirms the writes of those plugins.
 - Water of hydro stoves: `StoveState.water_temperature` and
-  `StoveState.water_target_temperature` (`None` without water),
-  `Profile.water_target_temperature` and
-  `PelletStove.async_set_water_target_temperature()`.
-- `python -m aiowinet profiles` (`--json`): the dialects and profiles this
-  version knows, whether each is verified and writable, and its stoves.
-- The integration state of each profile in `python -m aiowinet profiles`
-  (`integration` in `--json`): recognition (`signature`, `only_profile` or
-  `fallback`), read only, the stove it was verified on, its fake module, and
-  for each function (status, temperatures, set point, power level, on/off,
-  alarms, alarm clearing, water, ventilation, stand-by, counters) whether it
-  is read or written, with its form. Computed from the profile fields
-  (`aiowinet.listing.integration`).
-- `aiowinet.testing.FAKE_MODULES`: the fake module of each profile, and
-  whether its register answers are a published real answer or synthetic.
-- `python -m aiowinet profiles --markdown`: the profile tables of the README
-  (which profile for which stove, integration state, what each profile reads
-  and writes). The README tables are now generated between two markers
-  (`python scripts/update_readme.py`), and a test fails when they are out of
-  date; the per-profile details that were in the hand-written tables are kept
-  as notes below them.
+  `water_target_temperature`, `PelletStove.async_set_water_target_temperature()`.
+- `python -m aiowinet profiles` (`--json`, `--markdown`): the profiles this
+  version knows, the stoves seen answering that way, how each board is
+  recognised, what is read or written, and whether a real stove confirmed it.
+  The profile tables of the README are generated from it.
+- The module report names the profile the stove would be read with (`profile`),
+  whether it may be written to (`profile_writable`), whether a real stove
+  confirmed it (`profile_verified`) and the stoves answering that way
+  (`candidates`).
+- To describe a board: `Profile.matches`, `writable`, `stoves` and
+  `fan_regulation`; `Register.field`, `absent` (raw values that mean "no
+  value"), `zero_in` (when the board keeps a stale value) and `raw_max`;
+  `AlarmBits.high_register`.
+- `aiowinet.testing`: `FakeRavelliStove`, `FakeParams017Stove`,
+  `FakeBestoveStove`, `FAKE_MODULES` (the fake module of each profile),
+  `FakeStove.registers_answer()` and `invalid_http`, and
+  `FakeParamsStove(base_fields=...)`.
+
+### Changed
+
+- A forced dialect (`dialect="params"`) still chooses its profile from the first
+  answer of category 2. When the first call writes, the client reads that
+  category first, for the dialects with several profiles.
+- `PowerSwitch` checks its values against its register when it is built; they
+  used to bypass every check.
+- `yarl`, imported by the package, is now a declared dependency.
 
 ### Fixed
 
-- **The module report no longer leaks what it promises to remove.** The
-  `error` of a failed read was the text of the aiohttp exception, which quotes
-  the address of the module and, when the answer is not valid HTTP, the start
-  of that answer (for `/api/id`, possibly a Wi-Fi password). It now gives the
-  kind of error only. Addresses are also removed from answers that are not
-  JSON. Reports made with 0.3.0 that hold an `error` should be checked before
-  they are shared. Reported by notarobot63 (thermorossi-ha issue 6).
-- `aiowinet.testing.FakeRegistersStove` answers like the module of that report:
-  firmware 0.73, invalid HTTP from `/api/global` and `/api/id`
-  (`FakeStove.invalid_http`, usable with every fake module).
+- **The module report no longer leaks what it promises to remove.** The `error`
+  of a failed read quoted the address of the module and, when the answer was
+  not valid HTTP, the start of that answer (for `/api/id`, possibly a Wi-Fi
+  password). It now gives the kind of error only. Addresses are also removed
+  from answers that are not JSON. **Check the `error` fields of a report made
+  with 0.3.0 before you share it.** Reported by notarobot63 (thermorossi-ha
+  issue 6).
+- On firmware 0.79, reading the full state no longer fails on the preferences
+  of category 11, which these modules do not answer.
+- `FakeRegistersStove` answers like a real module with firmware 0.73: invalid
+  HTTP from `/api/global` and `/api/id`.
 
 ## [0.3.0] - 2026-12-14
 
@@ -406,6 +346,7 @@ modules refresh their categories, for every dialect. The status category is read
   reading is outside the usual range. Writes still validate their inputs.
 - Block absolute power toggles for unknown power states and zero stale readings.
 
+[0.4.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.4.0
 [0.3.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.3.0
 [0.2.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.2.0
 [0.1.0]: https://github.com/docteurzoidberg/aiowinet/releases/tag/v0.1.0

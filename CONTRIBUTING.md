@@ -20,7 +20,8 @@ pytest -q
 python -m build
 ```
 
-Tests use synthetic protocol traffic; no physical device is needed. They run
+Tests use synthetic answers and redacted answers of real modules; no physical
+device is needed. They run
 against the fake modules of `aiowinet.testing`, served over real HTTP on
 a local port, so they also cover HTTP framing and work with every aiohttp
 version.
